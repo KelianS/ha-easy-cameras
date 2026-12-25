@@ -35,7 +35,7 @@ Feature: Add a camera
     Then I am told that there is no picture
     And no camera is added
 
-  Scenario: A camera that Home Assistant cannot read (V380 Pro)
+  Scenario: A camera that Home Assistant cannot read
     When I type the password of the quiet camera
     Then I am told that Home Assistant cannot read this camera
     And no camera is added
