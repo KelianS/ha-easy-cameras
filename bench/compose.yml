@@ -4,17 +4,27 @@ name: easy-cameras-bench
 
 services:
   homeassistant:
-    image: ghcr.io/home-assistant/home-assistant:${HOME_ASSISTANT_VERSION}
+    build:
+      context: homeassistant
+      args:
+        HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
+        FRIGATE_INTEGRATION_VERSION: ${FRIGATE_INTEGRATION_VERSION}
     attach: false
     depends_on:
       camera-onvif:
+        condition: service_healthy
+      v380-onvif:
+        condition: service_healthy
+      blind:
         condition: service_healthy
     ports:
       - "127.0.0.1:18123:8123"
     tmpfs:
       - /config
     volumes:
-      - ../custom_components:/config/custom_components:ro
+      - ../custom_components/easy_cameras:/config/custom_components/easy_cameras:ro
+      # The image's own copy, which /config would otherwise hide.
+      - /config/custom_components/frigate
     healthcheck:
       test: curl --fail --silent http://localhost:8123/api/onboarding
       interval: 2s
@@ -33,25 +43,28 @@ services:
       - /media/frigate
       - /tmp/cache
     volumes:
-      - ./frigate/config.yml:/config/config.yml:ro
+      - ./frigate/config.yml:/config.yml:ro
+    # Easy Cameras changes this file: it works on a copy.
+    entrypoint: sh -c "cp /config.yml /config/config.yml && exec /init"
 
   mosquitto:
     image: eclipse-mosquitto:2.1.4-alpine
     attach: false
     command: mosquitto -c /mosquitto-no-auth.conf
 
-  # One camera, two servers: its picture (RTSP) and its description (ONVIF) share one address.
+  # A camera is two servers at one address: its picture (RTSP) and its description (ONVIF),
+  # which replays what a real camera answered.
   camera:
     image: bluenviron/mediamtx:1.23.0-ffmpeg
     attach: false
     volumes:
-      - ./camera/mediamtx.yml:/mediamtx.yml:ro
+      - ./camera/tapo-c200.yml:/mediamtx.yml:ro
     healthcheck:
       test: ffprobe -v error -rtsp_transport tcp rtsp://fixture-user:fixture-pass@localhost:554/stream1
       interval: 2s
       start_period: 30s
 
-  camera-onvif:
+  camera-onvif: &onvif
     image: python:3.14-alpine
     attach: false
     network_mode: service:camera
@@ -62,9 +75,40 @@ services:
     volumes:
       - ./camera:/camera:ro
     healthcheck:
-      test: nc -z 127.0.0.1 2020
+      test: nc -z 127.0.0.1 9999
       interval: 2s
       start_period: 10s
+
+  # It does not announce itself, takes any password, and gives its addresses without a host.
+  v380:
+    image: bluenviron/mediamtx:1.23.0-ffmpeg
+    attach: false
+    volumes:
+      - ./camera/v380-pro.yml:/mediamtx.yml:ro
+    healthcheck:
+      test: ffprobe -v error -rtsp_transport tcp rtsp://localhost:554/live/ch00_1
+      interval: 2s
+      start_period: 30s
+
+  v380-onvif:
+    <<: *onvif
+    network_mode: service:v380
+    depends_on:
+      v380:
+        condition: service_healthy
+    command: python -u /camera/onvif_server.py /camera/recordings/v380-pro --quiet
+
+  # A camera with no picture behind it.
+  blind:
+    image: python:3.14-alpine
+    attach: false
+    volumes:
+      - ./camera:/camera:ro
+    healthcheck:
+      test: nc -z 127.0.0.1 9999
+      interval: 2s
+      start_period: 10s
+    command: python -u /camera/onvif_server.py /camera/recordings/tapo-c200 --quiet
 
   tests:
     build: tests

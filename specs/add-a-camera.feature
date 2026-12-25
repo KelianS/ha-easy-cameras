@@ -27,11 +27,17 @@ Feature: Add a camera
   Scenario: Wrong password
     When I type a wrong password
     Then I am told that the password is refused
+    And the camera refused the password only once
     And no camera is added
 
   Scenario: No picture
     When I type the password of a camera that gives no picture
     Then I am told that there is no picture
+    And no camera is added
+
+  Scenario: A camera that Home Assistant cannot read (V380 Pro)
+    When I type the password of the quiet camera
+    Then I am told that Home Assistant cannot read this camera
     And no camera is added
 
   Scenario: Not the right camera
@@ -61,3 +67,21 @@ Feature: Add a camera
     And I remove "Front door"
     Then the Cameras page is empty
     And Home Assistant has my camera only once
+
+  Scenario: After a restart
+    When I add the camera "Front door"
+    And Home Assistant restarts
+    Then "Front door" is on the Cameras page
+
+  Scenario: Switched off
+    When I add the camera "Front door"
+    And I switch the camera off
+    Then the Cameras page says that "Front door" does not answer
+
+  Scenario: Frigate comes later
+    When I add the camera "Front door"
+    Then the Cameras page says what Frigate is for
+    When I connect Frigate to Home Assistant
+    Then the Cameras page offers to send my cameras to Frigate
+    When I accept
+    Then Frigate looks for people in the small picture of "Front door"

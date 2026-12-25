@@ -26,7 +26,7 @@ TEST_NAME = re.compile(r"test_\w+_should_\w+_when_\w+")
 # Reserved for documentation, or nobody's in particular.
 NEUTRAL_NETWORKS = [
     ipaddress.ip_network(network)
-    for network in ("0.0.0.0/32", "127.0.0.0/8", "192.0.2.0/24")
+    for network in ("0.0.0.0/32", "127.0.0.0/8", "192.0.2.0/24", "239.0.0.0/8")
 ]
 NEUTRAL_MAC = "00:00:5E:00:53"
 

@@ -1,83 +1,350 @@
 """Play the scenarios of specs/. A step checks all that its sentence says."""
 
 import io
+import socket
 from typing import Any
 
-from conftest import FRIGATE, HomeAssistant
+from conftest import (
+    HOME_ASSISTANT,
+    PASSWORD,
+    Dialog,
+    FrigateLine,
+    HomeAssistant,
+    ask_camera,
+    ask_frigate,
+    frigate_cameras,
+    wait_for,
+)
 from PIL import Image
 from pytest_bdd import given, parsers, scenarios, then, when
 import requests
 
-CAMERA = {
-    "host": "camera",
-    "port": 2020,
-    "username": "fixture-user",
-    "password": "fixture-pass",
-}
+ACCOUNT = {"username": "fixture-user", "password": PASSWORD}
+NAME = "Front door"
+
+# What the recorded camera announces for its two video streams.
+LARGE, LIGHT = (1280, 720), (640, 360)
 
 scenarios("/specs")
 
 
-@when("I add Easy Cameras", target_fixture="screen")
-def add(home_assistant: HomeAssistant) -> dict[str, Any]:
-    return home_assistant.start_flow("easy_cameras")
+def address(name: str) -> str:
+    return socket.gethostbyname(name)
+
+
+# Install
+
+
+@when("I add Easy Cameras", target_fixture="dialog")
+def add_easy_cameras(home_assistant: HomeAssistant) -> Dialog:
+    return home_assistant.open("easy_cameras")
+
+
+@then("Home Assistant only asks to confirm")
+def only_asks_to_confirm(dialog: Dialog) -> None:
+    assert (dialog.screen["type"], dialog.screen["data_schema"]) == ("form", [])
 
 
 @when("I confirm")
-def confirm(home_assistant: HomeAssistant, screen: dict[str, Any]) -> None:
-    home_assistant.answer_flow(screen, {})
+def confirm(dialog: Dialog) -> None:
+    dialog.answer()
 
 
 @given("Easy Cameras is installed")
 def installed(home_assistant: HomeAssistant) -> None:
-    confirm(home_assistant, add(home_assistant))
+    confirm(add_easy_cameras(home_assistant))
 
 
-@then("Home Assistant only asks to confirm")
-def only_asks_to_confirm(screen: dict[str, Any]) -> None:
-    assert (screen["type"], screen["data_schema"]) == ("form", [])
+@then("the Cameras page is in the menu")
+def page_is_in_the_menu(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.ask("get_panels")["easy-cameras"]["title"] == "Cameras"
 
 
-@then("Easy Cameras is running")
-def is_running(home_assistant: HomeAssistant) -> None:
-    [entry] = home_assistant.entries("easy_cameras")
-    assert entry["state"] == "loaded"
+@then("the Cameras page is no longer in the menu")
+def page_is_no_longer_in_the_menu(home_assistant: HomeAssistant) -> None:
+    assert "easy-cameras" not in home_assistant.ask("get_panels")
+
+
+@then("Easy Cameras looks for my first camera")
+def looks_for_my_first_camera(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    kind, flow = dialog.screen["next_flow"]
+    assert kind == "config_subentries_flow"
+    search = home_assistant.get(f"config/config_entries/subentries/flow/{flow}").json()
+    assert search["progress_action"] == "search"
 
 
 @then("Home Assistant says it is already installed")
-def is_already_installed(screen: dict[str, Any]) -> None:
-    assert (screen["type"], screen["reason"]) == ("abort", "single_instance_allowed")
+def is_already_installed(dialog: Dialog) -> None:
+    assert dialog.screen["reason"] == "single_instance_allowed"
 
 
-@given("Frigate knows no camera")
-def frigate_knows_no_camera() -> None:
-    assert requests.get(f"{FRIGATE}/api/config", timeout=30).json()["cameras"] == {}
+@when("I uninstall Easy Cameras")
+def uninstall(home_assistant: HomeAssistant) -> None:
+    [entry] = home_assistant.entries("easy_cameras")
+    home_assistant.remove(entry)
+
+
+# Find
+
+
+@when("I add a camera", target_fixture="dialog")
+def add_a_camera(home_assistant: HomeAssistant) -> Dialog:
+    return home_assistant.open_add_camera()
+
+
+@then("my camera is in the list, by its name")
+def in_the_list_by_its_name(dialog: Dialog) -> None:
+    here = address("camera")
+    assert {"value": here, "label": f"Tapo C200 ({here})"} in dialog.options("camera")
+
+
+@then("the quiet camera is in the list, by its address")
+def in_the_list_by_its_address(dialog: Dialog) -> None:
+    here = address("v380")
+    [label] = [
+        choice["label"]
+        for choice in dialog.options("camera")
+        if choice["value"] == here
+    ]
+    assert here in label
 
 
 @when(
-    parsers.re("I add a camera with (?P<which>its|a wrong) password"),
-    target_fixture="screen",
+    parsers.re("I type the address of (?P<what>my camera|something else)"),
+    target_fixture="dialog",
 )
-def add_a_camera(home_assistant: HomeAssistant, which: str) -> dict[str, Any]:
-    account = home_assistant.answer_flow(
-        home_assistant.start_flow("onvif"), {"auto": False}
+def type_an_address(home_assistant: HomeAssistant, what: str) -> Dialog:
+    dialog = add_a_camera(home_assistant)
+    dialog.answer(camera="not_listed")
+    dialog.answer(address="camera" if what == "my camera" else "mosquitto")
+    return dialog
+
+
+@then("I am asked for its password")
+def asked_for_its_password(dialog: Dialog) -> None:
+    assert dialog.screen["step_id"] == "account"
+
+
+# Sign in
+
+
+def sign_in(
+    home_assistant: HomeAssistant, camera: str = "camera", **answers: str
+) -> Dialog:
+    dialog = add_a_camera(home_assistant)
+    pick(dialog, camera, **answers)
+    return dialog
+
+
+def pick(dialog: Dialog, camera: str = "camera", **answers: str) -> None:
+    dialog.answer(camera=address(camera))
+    dialog.answer(name=NAME, **(ACCOUNT | answers))
+
+
+when('I pick it, call it "Front door" and type its password')(pick)
+
+
+@when("I type a wrong password", target_fixture="dialog")
+def type_a_wrong_password(home_assistant: HomeAssistant) -> Dialog:
+    return sign_in(home_assistant, password="wrong")
+
+
+@when("I type the password of a camera that gives no picture", target_fixture="dialog")
+def type_the_password_of_a_blind_camera(home_assistant: HomeAssistant) -> Dialog:
+    return sign_in(home_assistant, "blind")
+
+
+@then(
+    parsers.re(
+        "I am told that "
+        "(?P<what>no camera answers there|the password is refused|there is no picture"
+        "|Home Assistant cannot read this camera)"
     )
-    password = CAMERA["password"] if which == "its" else "wrong"
-    return home_assistant.answer_flow(account, CAMERA | {"password": password})
+)
+def told(dialog: Dialog, what: str) -> None:
+    error = {
+        "no camera answers there": "no_camera",
+        "the password is refused": "auth_failed",
+        "there is no picture": "no_picture",
+        "Home Assistant cannot read this camera": "onvif_error",
+    }
+    assert dialog.screen["errors"] == {"base": error[what]}
 
 
-@then("its picture shows")
-def picture_shows(home_assistant: HomeAssistant) -> None:
-    camera = home_assistant.wait_for_camera()
-    picture = home_assistant.get(f"camera_proxy/{camera}").content
+@then("the camera refused the password only once")
+def refused_only_once() -> None:
+    assert ask_camera("camera", "refusals") == "1"
 
-    # The size the recorded camera announces for its main stream.
-    assert Image.open(io.BytesIO(picture)).size == (1280, 720)
+
+@when("I type the password of the quiet camera", target_fixture="dialog")
+def type_the_password_of_the_quiet_camera(home_assistant: HomeAssistant) -> Dialog:
+    return sign_in(home_assistant, "v380")
+
+
+# Check the picture
+
+
+@then("I see its picture")
+def see_its_picture(dialog: Dialog) -> None:
+    link = dialog.screen["description_placeholders"]["picture"]
+    # Without signing in: the dialog shows it as a plain image.
+    picture = requests.get(f"{HOME_ASSISTANT}{link}", timeout=30)
+    assert Image.open(io.BytesIO(picture.content)).size == LARGE
+
+
+@when("I say it is the right one")
+def right_one(dialog: Dialog) -> None:
+    dialog.choose("finish")
+    assert dialog.screen["type"] == "create_entry"
+
+
+@when("I say it is not the right one", target_fixture="dialog")
+def not_the_right_one(home_assistant: HomeAssistant) -> Dialog:
+    dialog = sign_in(home_assistant)
+    dialog.choose("other")
+    return dialog
+
+
+@then("I am back to the list")
+def back_to_the_list(dialog: Dialog) -> None:
+    in_the_list_by_its_name(dialog)
+
+
+@when("I close the window in front of the picture")
+def close_the_window(home_assistant: HomeAssistant) -> None:
+    dialog = sign_in(home_assistant)
+    assert dialog.screen["step_id"] == "check"
+    dialog.close()
+
+
+@when('I add the camera "Front door"', target_fixture="dialog")
+def add_the_camera(home_assistant: HomeAssistant) -> Dialog:
+    dialog = sign_in(home_assistant)
+    dialog.choose("finish")
+    return dialog
+
+
+# In Home Assistant
+
+
+@then("no camera is added")
+def no_camera_is_added(home_assistant: HomeAssistant) -> None:
+    wait_for(lambda: not home_assistant.cameras(), "No camera", seconds=10)
+    assert home_assistant.entries("onvif") == []
+
+
+@given("Home Assistant already has my camera")
+def home_assistant_already_has_it(home_assistant: HomeAssistant) -> None:
+    dialog = home_assistant.open("onvif")
+    dialog.answer(auto=False)
+    dialog.answer(host=address("camera"), port=2020, **ACCOUNT)
+    assert dialog.screen["type"] == "create_entry"
+
+
+@then("Home Assistant has my camera only once")
+def home_assistant_has_it_once(home_assistant: HomeAssistant) -> None:
+    [entry] = home_assistant.entries("onvif")
+    assert entry["state"] == "loaded"
+    assert len(home_assistant.cameras()) == 1
+
+
+def page(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return the cards the Cameras page shows now."""
+    config = home_assistant.ask("lovelace/config", url_path="easy-cameras", force=True)
+    [view] = config["views"]
+    states = {
+        state["entity_id"]: state["state"]
+        for state in home_assistant.cameras(all_kinds=True)
+    }
+    shown = []
+    for card in (card for section in view["sections"] for card in section["cards"]):
+        if card["type"] != "conditional":
+            shown.append(card)
+            continue
+        [condition] = card["conditions"]
+        state = states.get(condition["entity"])
+        if state == condition.get("state") or state != condition.get(
+            "state_not", state
+        ):
+            shown.append(card["card"])
+    assert shown.pop()["name"] == "Add a camera"
+    return shown
+
+
+def pictures(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    return [card for card in page(home_assistant) if card["type"] == "picture-entity"]
+
+
+@then('"Front door" is on the Cameras page')
+def on_the_page(home_assistant: HomeAssistant) -> None:
+    [card] = wait_for(lambda: pictures(home_assistant), "The camera on the page")
+    assert card["name"] == NAME
+    picture = home_assistant.get(f"camera_proxy/{card['entity']}").content
+    assert Image.open(io.BytesIO(picture)).size in (LARGE, LIGHT)
+
+
+@then("the Cameras page is empty")
+def page_is_empty(home_assistant: HomeAssistant) -> None:
+    kinds = [card["type"] for card in page(home_assistant)]
+    assert kinds in ([], ["markdown"])
+
+
+@when("Home Assistant restarts")
+def restarts(home_assistant: HomeAssistant) -> None:
+    home_assistant.post("services/homeassistant/restart", {})
+
+    def is_running() -> bool:
+        try:
+            return home_assistant.get("config").json()["state"] == "RUNNING"
+        except requests.RequestException:
+            return False
+
+    wait_for(lambda: not is_running(), "Home Assistant stopping")
+    wait_for(is_running, "Home Assistant running again", seconds=180)
+
+
+@when("I switch the camera off")
+def switch_off() -> None:
+    ask_camera("camera", "off")
+
+
+@then('the Cameras page says that "Front door" does not answer')
+def says_it_does_not_answer(home_assistant: HomeAssistant) -> None:
+    def said() -> list[dict[str, Any]] | None:
+        cards = page(home_assistant)
+        return None if pictures(home_assistant) else cards
+
+    card = wait_for(said, "The page without the picture")[0]
+    assert (card["title"], card["content"][:15]) == (NAME, "Does not answer")
+
+
+@then("the Cameras page says what Frigate is for")
+def says_what_frigate_is_for(home_assistant: HomeAssistant) -> None:
+    text = page(home_assistant)[-1]["content"]
+    assert "Frigate records your cameras and recognises people" in text
+    assert "docs.frigate.video" in text
+
+
+@then("the Cameras page offers to send my cameras to Frigate", target_fixture="offer")
+def offers_to_send(home_assistant: HomeAssistant) -> dict[str, Any]:
+    offer = wait_for(
+        lambda: [card for card in page(home_assistant) if card["type"] == "button"],
+        "The offer",
+    )[0]
+    assert offer["name"] == "Send my cameras to Frigate"
+    return offer
+
+
+@when("I accept")
+def accept(home_assistant: HomeAssistant, offer: dict[str, Any]) -> None:
+    action = offer["tap_action"]["perform_action"].replace(".", "/")
+    home_assistant.post(f"services/{action}", {})
 
 
 @then("its live video plays")
 def live_video_plays(home_assistant: HomeAssistant) -> None:
-    live = home_assistant.open_live_video(home_assistant.wait_for_camera())
+    [card] = pictures(home_assistant)
+    live = home_assistant.open_live_video(card["entity"])
     first, second = home_assistant.wait_for_video(live, pieces=2)
 
     # Two different pieces: the video moves on.
@@ -85,11 +352,138 @@ def live_video_plays(home_assistant: HomeAssistant) -> None:
     assert second not in (b"", first)
 
 
-@then("the password is refused")
-def password_is_refused(screen: dict[str, Any]) -> None:
-    assert screen["errors"] == {"password": "auth_failed"}
+@when('I remove "Front door"')
+def remove_it(home_assistant: HomeAssistant) -> None:
+    [entry] = home_assistant.entries("easy_cameras")
+    [camera] = home_assistant.ask(
+        "config_entries/subentries/list", entry_id=entry["entry_id"]
+    )
+    assert camera["title"] == NAME
+    home_assistant.ask(
+        "config_entries/subentries/delete",
+        entry_id=entry["entry_id"],
+        subentry_id=camera["subentry_id"],
+    )
 
 
-@then("no camera is added")
-def no_camera_is_added(home_assistant: HomeAssistant) -> None:
-    assert home_assistant.entries("onvif") == []
+# In Frigate
+
+
+@given("Frigate is connected to Home Assistant")
+@when("I connect Frigate to Home Assistant")
+def frigate_is_connected(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    if not home_assistant.entries("mqtt"):
+        messages = home_assistant.open("mqtt")
+        messages.answer(
+            broker="mosquitto",
+            port=1883,
+            other_settings={"set_client_cert": False, "set_ca_cert": "off"},
+        )
+        assert messages.screen["type"] == "create_entry", messages.screen
+    frigate = home_assistant.open("frigate")
+    frigate.answer(url=f"http://tests:{frigate_line.PORT}")
+    assert frigate.screen["type"] == "create_entry", frigate.screen
+
+
+def give_to_frigate(name: str, stream: str) -> None:
+    ask_frigate(
+        "PUT",
+        "config/set",
+        json={
+            "requires_restart": 0,
+            "update_topic": f"config/cameras/{name}/add",
+            "config_data": {
+                "cameras": {
+                    name: {
+                        "ffmpeg": {"inputs": [{"path": stream, "roles": ["detect"]}]}
+                    }
+                }
+            },
+        },
+    )
+
+
+@given("Frigate already has my camera")
+def frigate_already_has_it() -> None:
+    account = ":".join(ACCOUNT.values())
+    give_to_frigate("mine", f"rtsp://{account}@{address('camera')}:554/stream1")
+
+
+@given('Frigate already has another camera called "Front door"')
+def frigate_already_has_another() -> None:
+    give_to_frigate("front_door", f"rtsp://{address('v380')}:554/live/ch00_1")
+
+
+@given("Frigate does not answer")
+@when("Frigate does not answer")
+def frigate_does_not_answer(frigate_line: FrigateLine) -> None:
+    frigate_line.cut()
+
+
+@then('Frigate looks for people in the small picture of "Front door"')
+def frigate_looks_for_people() -> None:
+    camera = frigate_cameras()["front_door"]
+    assert camera["friendly_name"] == NAME
+    assert camera["detect"]["enabled"]
+    assert "person" in camera["objects"]["track"]
+    assert (camera["detect"]["width"], camera["detect"]["height"]) == LIGHT
+    wait_for(
+        lambda: (
+            ask_frigate("GET", "stats")["cameras"]
+            .get("front_door", {})
+            .get("detection_fps")
+            is not None
+            and ask_frigate("GET", "stats")["cameras"]["front_door"]["camera_fps"] > 0
+        ),
+        "Frigate's picture",
+    )
+
+
+@then('Home Assistant shows "Front door" only once')
+def shown_once(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.visible_cameras() == [NAME]
+
+
+@then("Frigate has my camera only once")
+def frigate_has_it_once() -> None:
+    assert list(frigate_cameras()) == ["mine"]
+
+
+@then("Frigate has both")
+def frigate_has_both() -> None:
+    cameras = frigate_cameras()
+    assert list(cameras) == ["front_door", "front_door_2"]
+    assert (
+        address("v380") in cameras["front_door"]["ffmpeg"]["inputs"][0]["path"]
+    )
+
+
+@then("I am told that Frigate did not take it")
+def frigate_did_not_take_it(dialog: Dialog) -> None:
+    assert dialog.screen["step_id"] == "frigate_failed"
+
+
+@when("I go on without Frigate")
+def go_on_without_frigate(dialog: Dialog) -> None:
+    dialog.choose("without_frigate")
+    assert dialog.screen["type"] == "create_entry"
+
+
+@then("Frigate no longer has it")
+def frigate_no_longer_has_it() -> None:
+    wait_for(lambda: not frigate_cameras(), "Frigate without the camera")
+    assert ask_frigate("GET", "config")["go2rtc"]["streams"] == {}
+
+
+@then("I am told that Frigate still has it")
+def told_that_frigate_still_has_it(home_assistant: HomeAssistant) -> None:
+    def issues() -> list[str]:
+        return [
+            issue["translation_placeholders"]["name"]
+            for issue in home_assistant.ask("repairs/list_issues")["issues"]
+            if issue["translation_key"] == "still_in_frigate"
+        ]
+
+    assert wait_for(issues, "The warning") == [NAME]

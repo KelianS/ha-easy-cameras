@@ -1,14 +1,72 @@
-"""Install Easy Cameras from Home Assistant's own dialogs."""
+"""Install Easy Cameras, then add cameras, in Home Assistant's own dialogs."""
 
+import asyncio
 from typing import Any
 
-from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_USER,
+    ConfigEntry,
+    ConfigFlow,
+    ConfigFlowResult,
+    ConfigSubentryFlow,
+    FlowType,
+    SubentryFlowResult,
+)
+from homeassistant.const import CONF_ADDRESS, CONF_NAME, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.core import callback
+from homeassistant.helpers.selector import (
+    AreaSelector,
+    SelectOptionDict,
+    SelectSelector,
+    SelectSelectorConfig,
+    SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
+)
+import probatio
 
-from .const import DOMAIN
+from . import cameras, frigate, onvif
+from .const import (
+    CONF_FRIGATE,
+    CONF_FRIGATE_IS_OURS,
+    CONF_ONVIF,
+    CONF_ONVIF_IS_OURS,
+    DOMAIN,
+    CannotAdd,
+)
+from .discovery import FoundCamera, async_find_cameras, async_recognise_typed
+
+CONF_AREA_ID = "area_id"
+CONF_CAMERA = "camera"
+NOT_LISTED = "not_listed"
+
+ACCOUNT = probatio.Schema(
+    {
+        probatio.Required(CONF_NAME): TextSelector(),
+        probatio.Optional(CONF_AREA_ID): AreaSelector(),
+        probatio.Optional(CONF_USERNAME, default=""): TextSelector(
+            TextSelectorConfig(autocomplete="off")
+        ),
+        probatio.Optional(CONF_PASSWORD, default=""): TextSelector(
+            TextSelectorConfig(
+                type=TextSelectorType.PASSWORD, autocomplete="new-password"
+            )
+        ),
+    }
+)
 
 
 class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up Easy Cameras itself, before any camera."""
+
+    @classmethod
+    @callback
+    def async_get_supported_subentry_types(
+        cls, config_entry: ConfigEntry
+    ) -> dict[str, type[ConfigSubentryFlow]]:
+        """Let the user add cameras."""
+        return {CONF_CAMERA: CameraFlow}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -17,3 +75,240 @@ class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self.async_show_form(step_id="user")
         return self.async_create_entry(title="Easy Cameras", data={})
+
+    async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
+        """Go on with the first camera."""
+        search = await self.hass.config_entries.subentries.async_init(
+            (result["result"].entry_id, CONF_CAMERA), context={"source": SOURCE_USER}
+        )
+        result["next_flow"] = (FlowType.CONFIG_SUBENTRIES_FLOW, search["flow_id"])
+        return result
+
+
+class CameraFlow(ConfigSubentryFlow):
+    """Find a camera, sign in, check its picture."""
+
+    _search: asyncio.Task[list[FoundCamera]] | None = None
+    _camera: FoundCamera
+    _answers: dict[str, Any]
+    _entry: ConfigEntry
+    _entry_is_ours = False
+
+    def __init__(self) -> None:
+        """Start with nothing found."""
+        self._found: list[FoundCamera] = []
+
+    async def async_step_user(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Search the network."""
+        if self._search is None:
+            self._search = self.hass.async_create_task(
+                async_find_cameras(self.hass, self.async_update_progress)
+            )
+        if not self._search.done():
+            return self.async_show_progress(
+                step_id="user", progress_action="search", progress_task=self._search
+            )
+        if self.hass.config_entries.async_get_entry(self._entry_id) is None:
+            return self.async_abort(reason="uninstalled")
+        added = self._added_hosts()
+        self._found = [
+            camera for camera in self._search.result() if camera.host not in added
+        ]
+        return self.async_show_progress_done(
+            next_step_id="pick" if self._found else "nothing_found"
+        )
+
+    async def async_step_nothing_found(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Say so, and ask for the address."""
+        return self._ask_address("nothing_found")
+
+    async def async_step_pick(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """List every camera found, even the ones we cannot add yet."""
+        errors = {}
+        if user_input is not None:
+            if user_input[CONF_CAMERA] == NOT_LISTED:
+                return self._ask_address()
+            self._camera = next(
+                camera
+                for camera in self._found
+                if camera.host == user_input[CONF_CAMERA]
+            )
+            if self._camera.port:
+                return self._ask_account()
+            errors["base"] = "not_supported"
+        options = [
+            SelectOptionDict(value=camera.host, label=camera.label)
+            for camera in self._found
+        ]
+        options.append(SelectOptionDict(value=NOT_LISTED, label=NOT_LISTED))
+        return self.async_show_form(
+            step_id="pick",
+            data_schema=probatio.Schema(
+                {
+                    probatio.Required(CONF_CAMERA): SelectSelector(
+                        SelectSelectorConfig(
+                            options=options,
+                            mode=SelectSelectorMode.LIST,
+                            translation_key=CONF_CAMERA,
+                        )
+                    )
+                }
+            ),
+            errors=errors,
+            last_step=False,
+        )
+
+    async def async_step_address(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Look for a camera where the user says."""
+        if user_input is None:
+            return self._ask_address()
+        address = user_input[CONF_ADDRESS].strip()
+        camera = await async_recognise_typed(self.hass, address)
+        if camera is None:
+            return self._ask_address("no_camera", address)
+        if camera.port is None:
+            return self._ask_address("not_supported", address)
+        self._camera = camera
+        return self._ask_account()
+
+    async def async_step_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Add the camera to Home Assistant, and get its picture."""
+        if user_input is None:
+            return self._ask_account()
+        self._answers = user_input
+        try:
+            self._entry, self._entry_is_ours = await onvif.async_add(
+                self.hass,
+                self._camera,
+                user_input[CONF_USERNAME],
+                user_input[CONF_PASSWORD],
+            )
+            if self._entry.entry_id in self._added_entries():
+                return self.async_abort(reason="already_added")
+            await onvif.async_check_picture(self.hass, self._entry)
+        except CannotAdd as err:
+            await self._async_undo()
+            return self._ask_account(err.reason)
+        return await self.async_step_check()
+
+    async def async_step_check(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Ask whether it is the right camera."""
+        entity = onvif.camera_entity(self.hass, self._entry.entry_id)
+        state = self.hass.states.get(entity) if entity else None
+        return self.async_show_menu(
+            step_id="check",
+            menu_options=["finish", "other"],
+            description_placeholders={
+                "picture": state.attributes["entity_picture"] if state else ""
+            },
+        )
+
+    async def async_step_other(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Go back to the list."""
+        await self._async_undo()
+        if self._found:
+            return await self.async_step_pick()
+        return self._ask_address()
+
+    async def async_step_finish(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Give the camera to Frigate too, when there is one."""
+        if (server := frigate.connected(self.hass)) is None:
+            return self._finish()
+        try:
+            camera, is_ours = await frigate.async_add(
+                self.hass,
+                server,
+                self._answers[CONF_NAME],
+                await onvif.async_streams(self._entry),
+            )
+        except CannotAdd:
+            return await self.async_step_frigate_failed()
+        return self._finish(camera, is_ours)
+
+    async def async_step_frigate_failed(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Let the user try again, or go on without Frigate."""
+        return self.async_show_menu(
+            step_id="frigate_failed", menu_options=["finish", "without_frigate"]
+        )
+
+    async def async_step_without_frigate(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Leave Frigate aside."""
+        return self._finish()
+
+    def _finish(
+        self, frigate_camera: str | None = None, frigate_is_ours: bool = False
+    ) -> SubentryFlowResult:
+        data = {
+            CONF_ONVIF: self._entry.entry_id,
+            CONF_ONVIF_IS_OURS: self._entry_is_ours,
+            CONF_FRIGATE: frigate_camera,
+            CONF_FRIGATE_IS_OURS: frigate_is_ours,
+        }
+        name = self._answers[CONF_NAME]
+        cameras.label(self.hass, data, name, self._answers.get(CONF_AREA_ID))
+        self._entry_is_ours = False  # Confirmed: closing the dialog keeps it.
+        return self.async_create_entry(title=name, data=data)
+
+    @callback
+    def async_remove(self) -> None:
+        """Leave nothing behind when the dialog closes before the end."""
+        if self._search:
+            self._search.cancel()
+        self.hass.async_create_task(self._async_undo())
+
+    async def _async_undo(self) -> None:
+        if self._entry_is_ours:
+            self._entry_is_ours = False
+            await cameras.async_remove_entry(self.hass, self._entry.entry_id)
+
+    def _ask_address(
+        self, error: str | None = None, address: str = ""
+    ) -> SubentryFlowResult:
+        return self.async_show_form(
+            step_id="address",
+            data_schema=probatio.Schema(
+                {probatio.Required(CONF_ADDRESS, default=address): TextSelector()}
+            ),
+            errors={"base": error} if error else None,
+            last_step=False,
+        )
+
+    def _ask_account(self, error: str | None = None) -> SubentryFlowResult:
+        known = dict(self._answers) if error else {}
+        known.pop(CONF_PASSWORD, None)
+        return self.async_show_form(
+            step_id="account",
+            data_schema=self.add_suggested_values_to_schema(ACCOUNT, known),
+            description_placeholders={"camera": self._camera.label},
+            errors={"base": error} if error else None,
+            last_step=False,
+        )
+
+    def _added_entries(self) -> set[str]:
+        return {
+            camera.data[CONF_ONVIF] for camera in self._get_entry().subentries.values()
+        }
+
+    def _added_hosts(self) -> set[str]:
+        entries = map(self.hass.config_entries.async_get_entry, self._added_entries())
+        return {entry.data["host"] for entry in entries if entry}

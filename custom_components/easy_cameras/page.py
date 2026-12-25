@@ -1,0 +1,161 @@
+"""The Cameras page, made of Home Assistant's own cards."""
+
+from typing import Any, override
+
+from homeassistant.components.frontend import (
+    async_register_built_in_panel,
+    async_remove_panel,
+)
+from homeassistant.components.lovelace import LOVELACE_DATA
+from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import STATE_ON
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.json import cached_json_fragment, json_fragment
+from homeassistant.helpers.translation import async_get_translations
+
+from . import frigate
+from .cameras import best_picture
+from .const import CONF_FRIGATE, DOMAIN
+
+PATH = "easy-cameras"
+
+
+class CamerasPage(LovelaceConfig):
+    """Made again from the cameras each time it opens, never stored."""
+
+    mode = "yaml"
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, title: str) -> None:
+        """Keep what the page is made from."""
+        super().__init__(hass, PATH, {"title": title})
+        self._entry = entry
+        self._title = title
+
+    @override
+    async def async_get_info(self) -> dict[str, Any]:
+        return {"mode": self.mode, "views": 1}
+
+    @override
+    async def async_load(self, force: bool) -> dict[str, Any]:
+        texts = await _async_texts(self.hass)
+        cameras = list(self._entry.subentries.values())
+        cards = [card for camera in cameras for card in self._cards(camera, texts)]
+        if frigate.connected(self.hass) is None:
+            cards.append({"type": "markdown", "content": texts["frigate"]})
+        elif not all(camera.data[CONF_FRIGATE] for camera in cameras):
+            cards.append(
+                _button(
+                    texts["send_to_frigate"],
+                    "mdi:record-rec",
+                    {
+                        "action": "perform-action",
+                        "perform_action": f"{DOMAIN}.send_to_frigate",
+                    },
+                )
+            )
+        cards.append(
+            _button(
+                texts["add"],
+                "mdi:plus",
+                {
+                    "action": "navigate",
+                    "navigation_path": f"/config/integrations/integration/{DOMAIN}",
+                },
+            )
+        )
+        return {
+            "title": self._title,
+            "views": [
+                {
+                    "title": self._title,
+                    "type": "sections",
+                    "max_columns": 3,
+                    "sections": [{"type": "grid", "cards": [card]} for card in cards],
+                }
+            ],
+        }
+
+    def _cards(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
+        """Show the camera, or say that it does not answer: never an old picture."""
+        picture = {
+            "type": "picture-entity",
+            "entity": best_picture(self.hass, camera.data),
+            "name": camera.title,
+            "show_state": False,
+            "aspect_ratio": "16:9",
+            "grid_options": {"columns": 12},
+        }
+        answers = er.async_get(self.hass).async_get_entity_id(
+            "binary_sensor", DOMAIN, camera.subentry_id
+        )
+        if answers is None:
+            return [picture] if picture["entity"] else []
+        is_on = {"condition": "state", "entity": answers}
+        off = {
+            "type": "markdown",
+            "title": camera.title,
+            "content": texts["off"],
+            "grid_options": {"columns": 12},
+        }
+        return [
+            {
+                "type": "conditional",
+                "conditions": [is_on | {"state": STATE_ON}],
+                "card": picture,
+            },
+            {
+                "type": "conditional",
+                "conditions": [is_on | {"state_not": STATE_ON}],
+                "card": off,
+            },
+        ]
+
+    @override
+    async def async_json(self, force: bool) -> json_fragment:
+        return cached_json_fragment(await self.async_load(force))
+
+    @callback
+    def async_refresh(self) -> None:
+        """Show the change on the pages already open."""
+        self._config_updated()
+
+
+async def async_show(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
+    """Put the page in the menu."""
+    title = (await _async_texts(hass))["cameras"]
+    page = CamerasPage(hass, entry, title)
+    hass.data[LOVELACE_DATA].dashboards[PATH] = page
+    async_register_built_in_panel(
+        hass,
+        "lovelace",
+        title,
+        "mdi:cctv",
+        frontend_url_path=PATH,
+        config={"mode": page.mode},
+        update=True,
+    )
+    return page
+
+
+@callback
+def async_hide(hass: HomeAssistant) -> None:
+    """Take the page out of the menu."""
+    hass.data[LOVELACE_DATA].dashboards.pop(PATH, None)
+    async_remove_panel(hass, PATH, warn_if_unknown=False)
+
+
+def _button(name: str, icon: str, action: dict[str, str]) -> dict[str, Any]:
+    return {
+        "type": "button",
+        "name": name,
+        "icon": icon,
+        "tap_action": action,
+        "grid_options": {"columns": 12, "rows": 2},
+    }
+
+
+async def _async_texts(hass: HomeAssistant) -> dict[str, str]:
+    texts = await async_get_translations(hass, hass.config.language, "common", {DOMAIN})
+    return {key.rpartition(".")[2]: text for key, text in texts.items()}

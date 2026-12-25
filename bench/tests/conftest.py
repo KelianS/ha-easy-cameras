@@ -1,8 +1,11 @@
 """The running bench, as the tests see it."""
 
 from collections.abc import Callable, Iterator
+import contextlib
 import json
 import re
+import socket
+import threading
 import time
 from typing import Any
 from urllib.parse import urljoin
@@ -14,6 +17,13 @@ import websocket
 HOME_ASSISTANT = "http://homeassistant:8123"
 FRIGATE = "http://frigate:5000"
 CLIENT_ID = f"{HOME_ASSISTANT}/"
+CAMERAS = ("camera", "v380", "blind")
+PASSWORD = "fixture-pass"
+
+
+def ask_camera(camera: str, what: str) -> str:
+    """Switch a simulated camera "on" or "off", or count its "refusals"."""
+    return requests.get(f"http://{camera}:9999/{what}", timeout=30).text
 
 
 class HomeAssistant:
@@ -37,26 +47,36 @@ class HomeAssistant:
 
     def remove(self, entry: dict[str, Any]) -> None:
         """Uninstall one entry."""
-        path = f"config/config_entries/entry/{entry['entry_id']}"
+        self.delete(f"config/config_entries/entry/{entry['entry_id']}")
+
+    def delete(self, path: str) -> None:
+        """Delete through the API."""
         response = self._session.delete(f"{HOME_ASSISTANT}/api/{path}", timeout=60)
         response.raise_for_status()
 
-    def wait_for_camera(self) -> str:
-        """Return the camera on show, once Home Assistant has it."""
-        return wait_for(
-            lambda: next(
-                (
-                    state["entity_id"]
-                    for state in self.get("states").json()
-                    if state["entity_id"].startswith("camera.")
-                ),
-                None,
-            ),
-            "The camera in Home Assistant",
-        )
+    def cameras(self, all_kinds: bool = False) -> list[dict[str, Any]]:
+        """List the camera pictures Home Assistant has, hidden ones included."""
+        return [
+            state
+            for state in self.get("states").json()
+            if all_kinds or state["entity_id"].startswith("camera.")
+        ]
 
-    def open_live_video(self, camera: str) -> str:
-        """Open the live video, and return its address."""
+    def visible_cameras(self) -> list[str]:
+        """List the names of the cameras Home Assistant shows by itself."""
+        hidden = {
+            entity["entity_id"]
+            for entity in self.ask("config/entity_registry/list")
+            if entity["hidden_by"]
+        }
+        return [
+            camera["attributes"]["friendly_name"]
+            for camera in self.cameras()
+            if camera["entity_id"] not in hidden
+        ]
+
+    def ask(self, question: str, **details: Any) -> Any:
+        """Ask what the pages ask."""
         link = websocket.create_connection(
             f"{HOME_ASSISTANT.replace('http', 'ws')}/api/websocket", timeout=60
         )
@@ -64,14 +84,17 @@ class HomeAssistant:
             link.recv()
             link.send(json.dumps({"type": "auth", "access_token": self._access_token}))
             link.recv()
-            link.send(
-                json.dumps({"id": 1, "type": "camera/stream", "entity_id": camera})
-            )
+            link.send(json.dumps({"id": 1, "type": question, **details}))
             answer = json.loads(link.recv())
         finally:
             link.close()
         assert answer["success"], answer
-        return urljoin(HOME_ASSISTANT, answer["result"]["url"])
+        return answer["result"]
+
+    def open_live_video(self, camera: str) -> str:
+        """Open the live video, and return its address."""
+        answer = self.ask("camera/stream", entity_id=camera)
+        return urljoin(HOME_ASSISTANT, answer["url"])
 
     def wait_for_video(self, live: str, pieces: int) -> list[bytes]:
         """Download the first pieces of a live video."""
@@ -87,22 +110,135 @@ class HomeAssistant:
 
         return wait_for(download, "The live video")
 
-    def start_flow(self, integration: str) -> dict[str, Any]:
-        """Open an integration's setup dialog, and return its first screen."""
-        return self._post("config/config_entries/flow", {"handler": integration})
+    def open(self, integration: str) -> Dialog:
+        """Open an integration's setup dialog."""
+        return Dialog(self, "config/config_entries/flow", integration)
 
-    def answer_flow(
-        self, flow: dict[str, Any], answers: dict[str, Any]
-    ) -> dict[str, Any]:
-        """Fill in a screen, and return the next one."""
-        return self._post(f"config/config_entries/flow/{flow['flow_id']}", answers)
-
-    def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
-        response = self._session.post(
-            f"{HOME_ASSISTANT}/api/{path}", json=body, timeout=60
+    def open_add_camera(self) -> Dialog:
+        """Press "Add a camera", and wait for the end of the search."""
+        [entry] = self.entries("easy_cameras")
+        return Dialog(
+            self,
+            "config/config_entries/subentries/flow",
+            [entry["entry_id"], "camera"],
         )
-        response.raise_for_status()
+
+    def post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Send to the API."""
+        response = self._session.post(
+            f"{HOME_ASSISTANT}/api/{path}", json=body, timeout=120
+        )
+        assert response.ok, response.text
         return response.json()
+
+
+class Dialog:
+    """One of Home Assistant's dialogs, and the screen it shows."""
+
+    def __init__(self, home_assistant: HomeAssistant, path: str, what: Any) -> None:
+        """Open it."""
+        self._home_assistant = home_assistant
+        self._path = path
+        self.screen: dict[str, Any] = home_assistant.post(path, {"handler": what})
+        self._wait()
+
+    def answer(self, **answers: Any) -> None:
+        """Fill in the screen, and wait for the next one."""
+        self.screen = self._home_assistant.post(self._here, answers)
+        self._wait()
+
+    def choose(self, option: str) -> None:
+        """Press one of the buttons of the screen."""
+        assert option in self.screen["menu_options"]
+        self.answer(next_step_id=option)
+
+    def close(self) -> None:
+        """Close it before the end."""
+        self._home_assistant.delete(self._here)
+
+    def options(self, field: str) -> list[dict[str, str]]:
+        """List the choices of a field."""
+        [found] = [
+            asked for asked in self.screen["data_schema"] if asked["name"] == field
+        ]
+        return found["selector"]["select"]["options"]
+
+    @property
+    def _here(self) -> str:
+        return f"{self._path}/{self.screen['flow_id']}"
+
+    def _wait(self) -> None:
+        def screen() -> dict[str, Any] | None:
+            if self.screen["type"] == "progress":
+                self.screen = self._home_assistant.get(self._here).json()
+            return None if self.screen["type"] == "progress" else self.screen
+
+        wait_for(screen, "The next screen")
+
+
+def ask_frigate(method: str, path: str, **details: Any) -> Any:
+    """Ask Frigate directly."""
+    # Without this header, Frigate answers from a copy that can be 5 seconds old.
+    response = requests.request(
+        method,
+        f"{FRIGATE}/api/{path}",
+        timeout=60,
+        headers={"X-Cache-Bypass": "1"},
+        **details,
+    )
+    response.raise_for_status()
+    return response.json()
+
+
+def frigate_cameras() -> dict[str, Any]:
+    """Return what Frigate knows of its cameras."""
+    return ask_frigate("GET", "config")["cameras"]
+
+
+class FrigateLine:
+    """The line between Home Assistant and Frigate, that a scenario can cut."""
+
+    PORT = 5000
+    VIDEO_PORT = 8554
+
+    def __init__(self) -> None:
+        """Open the line."""
+        self.is_cut = False
+        self._calls: set[socket.socket] = set()
+        for port in (self.PORT, self.VIDEO_PORT):
+            listener = socket.create_server(("", port))
+            threading.Thread(target=self._listen, args=(listener,), daemon=True).start()
+
+    def cut(self) -> None:
+        """Hang up on Home Assistant, and stop answering."""
+        self.is_cut = True
+        for call in self._calls:
+            _hang_up(call)
+
+    def _listen(self, listener: socket.socket) -> None:
+        port = listener.getsockname()[1]
+        while True:
+            caller, _ = listener.accept()
+            if self.is_cut:
+                caller.close()
+                continue
+            frigate = socket.create_connection(("frigate", port))
+            self._calls |= {caller, frigate}
+            for ends in ((caller, frigate), (frigate, caller)):
+                threading.Thread(target=_copy, args=ends, daemon=True).start()
+
+
+def _copy(source: socket.socket, target: socket.socket) -> None:
+    with contextlib.suppress(OSError):
+        while data := source.recv(65536):
+            target.sendall(data)
+    _hang_up(source)
+    _hang_up(target)
+
+
+def _hang_up(call: socket.socket) -> None:
+    with contextlib.suppress(OSError):
+        call.shutdown(socket.SHUT_RDWR)
 
 
 def _download(address: str) -> bytes:
@@ -159,10 +295,31 @@ def home_assistant() -> HomeAssistant:
     return signed_in
 
 
+@pytest.fixture(scope="session")
+def frigate_line() -> FrigateLine:
+    """Stand between Home Assistant and Frigate."""
+    return FrigateLine()
+
+
 @pytest.fixture(autouse=True)
-def _nothing_left_behind(home_assistant: HomeAssistant) -> Iterator[None]:
+def _nothing_left_behind(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> Iterator[None]:
     """Uninstall what a scenario installed, so the next one starts from nothing."""
+    for camera in CAMERAS:
+        ask_camera(camera, "on")
     yield
-    for integration in ("easy_cameras", "onvif"):
+    # A stream's address holds the password: Home Assistant must never log it.
+    assert PASSWORD not in json.dumps(home_assistant.ask("system_log/list"))
+    frigate_line.is_cut = False
+    frigate = ask_frigate("GET", "config")
+    for camera in frigate["cameras"]:
+        ask_frigate("DELETE", f"cameras/{camera}")
+    if relays := frigate["go2rtc"].get("streams"):
+        forget = {"go2rtc": {"streams": dict.fromkeys(relays, "")}}
+        ask_frigate(
+            "PUT", "config/set", json={"requires_restart": 0, "config_data": forget}
+        )
+    for integration in ("easy_cameras", "onvif", "frigate"):
         for entry in home_assistant.entries(integration):
             home_assistant.remove(entry)
