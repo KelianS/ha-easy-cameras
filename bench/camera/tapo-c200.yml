@@ -26,3 +26,11 @@ paths:
       -c:a pcm_alaw
       -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:554/stream1
     runOnInitRestart: yes
+  # The same picture, light: what the camera announces as its second stream.
+  stream2:
+    runOnInit: >-
+      ffmpeg -loglevel warning -re
+      -f lavfi -i testsrc2=size=640x360:rate=15
+      -c:v libx264 -profile:v main -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 25
+      -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:554/stream2
+    runOnInitRestart: yes

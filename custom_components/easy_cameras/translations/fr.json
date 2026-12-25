@@ -1,10 +1,117 @@
 {
+  "common": {
+    "add": "Ajouter une caméra",
+    "cameras": "Caméras",
+    "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
+    "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
+    "send_to_frigate": "Envoyer mes caméras à Frigate"
+  },
   "config": {
     "step": {
       "user": {
         "title": "Easy Cameras",
-        "description": "Installer Easy Cameras ?"
+        "description": "Installer Easy Cameras, puis chercher vos caméras ?"
       }
+    }
+  },
+  "config_subentries": {
+    "camera": {
+      "entry_type": "Caméra",
+      "initiate_flow": {
+        "user": "Ajouter une caméra"
+      },
+      "progress": {
+        "search": "Recherche des caméras sur votre réseau. Cela prend quelques secondes."
+      },
+      "step": {
+        "pick": {
+          "title": "Quelle caméra ?",
+          "data": {
+            "camera": "Caméras trouvées"
+          }
+        },
+        "address": {
+          "title": "Où est la caméra ?",
+          "description": "Son adresse est dans son application, souvent dans Réseau ou À propos.",
+          "data": {
+            "address": "Adresse"
+          }
+        },
+        "account": {
+          "title": "Se connecter à la caméra",
+          "description": "{camera}\n\nUtilisez le compte de la caméra elle-même, pas celui de son application. Sur une Tapo, il se crée dans l'application : Paramètres avancés, puis Compte de la caméra.",
+          "data": {
+            "name": "Nom",
+            "area_id": "Pièce",
+            "username": "Nom d'utilisateur",
+            "password": "Mot de passe"
+          }
+        },
+        "check": {
+          "title": "Est-ce la bonne caméra ?",
+          "description": "![]({picture})",
+          "menu_options": {
+            "finish": "Oui, l'ajouter",
+            "other": "Non, en choisir une autre"
+          }
+        },
+        "frigate_failed": {
+          "title": "Frigate n'a pas pris la caméra",
+          "description": "Elle marche dans Home Assistant. Sans Frigate, il n'y a ni enregistrement ni détection.",
+          "menu_options": {
+            "finish": "Réessayer",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        }
+      },
+      "error": {
+        "auth_failed": "La caméra a refusé ce nom d'utilisateur ou ce mot de passe. Vérifiez-les avant de réessayer : certaines caméras se bloquent après quelques erreurs.",
+        "cannot_connect": "La caméra ne répond plus. Est-elle toujours allumée ?",
+        "no_camera": "Aucune caméra ne répond à cette adresse.",
+        "no_h264": "Cette caméra envoie sa vidéo en H.265. Choisissez H.264 dans son application, puis réessayez.",
+        "no_picture": "La caméra répond mais ne donne pas d'image. Vérifiez le nom d'utilisateur et le mot de passe.",
+        "not_supported": "Cette caméra ne parle pas ONVIF. Easy Cameras ne sait pas encore l'ajouter.",
+        "nothing_found": "Aucune caméra trouvée. Vérifiez qu'elle est allumée et sur le même réseau, ou tapez son adresse.",
+        "unexpected": "L'intégration ONVIF de Home Assistant a répondu quelque chose d'inattendu. La caméra n'a pas été ajoutée.",
+        "onvif_error": "L'intégration ONVIF de Home Assistant n'arrive pas à lire ce que répond cette caméra. Easy Cameras ne sait pas encore l'ajouter."
+      },
+      "abort": {
+        "already_added": "Cette caméra est déjà dans Easy Cameras.",
+        "uninstalled": "Easy Cameras a été désinstallée."
+      }
+    }
+  },
+  "issues": {
+    "still_in_frigate": {
+      "title": "Frigate a toujours la caméra {name}",
+      "description": "Frigate n'a pas répondu quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
+    }
+  },
+  "selector": {
+    "camera": {
+      "options": {
+        "not_listed": "Ma caméra n'est pas dans la liste"
+      }
+    }
+  },
+  "exceptions": {
+    "no_frigate": {
+      "message": "Frigate n'est pas connecté à Home Assistant."
+    },
+    "not_running": {
+      "message": "Easy Cameras ne tourne pas."
+    },
+    "not_sent_frigate": {
+      "message": "Frigate n'a pas pris la caméra {name}. Frigate tourne-t-il ?"
+    },
+    "not_sent_cannot_connect": {
+      "message": "La caméra {name} ne répond pas. Allumez-la, puis réessayez."
+    }
+  },
+  "services": {
+    "send_to_frigate": {
+      "name": "Envoyer mes caméras à Frigate",
+      "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer et détecter les personnes."
     }
   }
 }

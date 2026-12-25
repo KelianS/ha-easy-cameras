@@ -10,7 +10,7 @@ tasks:
     cmd: task --list
 
   check:
-    desc: Everything a pull request must pass , in about a minute
+    desc: Everything a pull request must pass, in about 6 minutes
     deps: [lint, hassfest, bench]
 
   lint:
@@ -27,7 +27,7 @@ tasks:
 
   up:
     desc: Start the bench to look around, on http://localhost:18123
-    cmd: "{{.COMPOSE}} up --wait homeassistant frigate"
+    cmd: "{{.COMPOSE}} up --build --wait homeassistant frigate"
 
   down:
     desc: Stop the bench and forget it

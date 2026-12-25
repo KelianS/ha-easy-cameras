@@ -3,7 +3,8 @@
 **Add a camera to Home Assistant without knowing its brand, its protocol or its address.**
 
 > [!NOTE]
-> Early days: there is nothing to install yet. This page describes what is being built.
+> Early version: it adds ONVIF cameras, and is installed by hand. The rest of this page is what is
+> being built.
 
 ## The problem
 
@@ -11,7 +12,7 @@ Home Assistant and Frigate handle cameras well once everything is set up. Gettin
 part. You have to know which protocol your camera speaks, find the matching integration, type an
 address, do it again in Frigate, then build a dashboard.
 
-## What Easy Cameras will do
+## What Easy Cameras does
 
 You install one integration, then press **Add camera**:
 
@@ -41,10 +42,22 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 ## Roadmap
 
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
-- [ ] Add an ONVIF camera from start to finish
+- [x] Add an ONVIF camera from start to finish
+- [ ] Tapo and iCSee cameras
+- [ ] Every day, from the Cameras page: move the camera, hide the picture, last person seen, clips
 - [ ] V380 cameras
-- [ ] iCSee and Tapo cameras
 - [ ] Release on the Home Assistant Marketplace
+
+## Install
+
+Until the Marketplace has it:
+
+1. Copy [`custom_components/easy_cameras`](custom_components/easy_cameras) into the
+   `custom_components` folder of your Home Assistant configuration.
+2. Restart Home Assistant.
+3. Go to **Settings > Devices & services > Add integration**, and pick **Easy Cameras**.
+
+To remove it: delete your cameras and Easy Cameras on that same page, delete the folder, restart.
 
 ## Tested for real
 

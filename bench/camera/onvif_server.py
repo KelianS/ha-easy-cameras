@@ -1,9 +1,12 @@
 """Play a camera's ONVIF side by replaying what a real one answered.
 
-Usage: python onvif_server.py <folder of recorded exchanges>
+Usage: python onvif_server.py <folder of recorded exchanges> [--quiet]
+
+With --quiet, the camera does not announce itself on the network.
 
 The recordings hold neutral values in place of the private ones: the account and
-the address below are the only ones they know.
+the address below are the only ones they know. On port 9999, the bench switches
+the camera off and on, and counts the passwords it refused.
 """
 
 import base64
@@ -13,11 +16,14 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import re
+import socket
+import struct
 import sys
+import threading
 from typing import NamedTuple
 import xml.etree.ElementTree as ET
 
-PORT = 2020
+CONTROL_PORT = 9999
 USERNAME = "fixture-user"
 PASSWORD = "fixture-pass"
 RECORDED_HOST = "192.0.2.10"
@@ -25,6 +31,21 @@ RECORDED_HOST = "192.0.2.10"
 SOAP = "{http://www.w3.org/2003/05/soap-envelope}"
 
 CLOCK_ACTION = "{http://www.onvif.org/ver10/device/wsdl}GetSystemDateAndTime"
+STREAM_ACTION = "{http://www.onvif.org/ver10/media/wsdl}GetStreamUri"
+
+# How cameras announce themselves. Not a recording: what the ONVIF standard asks for.
+DISCOVERY_GROUP, DISCOVERY_PORT = "239.255.255.250", 3702
+ANNOUNCEMENT = """<?xml version="1.0" encoding="UTF-8"?>
+<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery">
+<s:Header><a:MessageID>urn:uuid:00000000-0000-0000-0000-000000000002</a:MessageID><a:RelatesTo>{question}</a:RelatesTo>
+<a:To>http://schemas.xmlsoap.org/ws/2004/08/addressing/role/anonymous</a:To>
+<a:Action>http://schemas.xmlsoap.org/ws/2005/04/discovery/ProbeMatches</a:Action></s:Header>
+<s:Body><d:ProbeMatches><d:ProbeMatch>
+<a:EndpointReference><a:Address>urn:uuid:00000000-0000-0000-0000-000000000001</a:Address></a:EndpointReference>
+<d:Types xmlns:dn="http://www.onvif.org/ver10/network/wsdl">dn:NetworkVideoTransmitter</d:Types>
+<d:Scopes>onvif://www.onvif.org/Profile/Streaming onvif://www.onvif.org/name/Tapo%20C200</d:Scopes>
+<d:XAddrs>http://{host}:{port}/onvif/device_service</d:XAddrs><d:MetadataVersion>1</d:MetadataVersion>
+</d:ProbeMatch></d:ProbeMatches></s:Body></s:Envelope>"""
 
 # How the recorded cameras refuse an action they do not have.
 NOT_IMPLEMENTED = """<?xml version="1.0" encoding="UTF-8"?>
@@ -67,6 +88,10 @@ class Request:
             and self._text("Password") == base64.b64encode(digest).decode()
         )
 
+    def asks_for(self, profile: str) -> bool:
+        """Whether the request is about one of the camera's pictures."""
+        return self._text("ProfileToken") == profile
+
     def _text(self, tag: str) -> str:
         # Any namespace: clients do not agree on the one of Created.
         return self._root.findtext(f".//{{*}}{tag}", default="")
@@ -77,7 +102,8 @@ class Camera:
 
     def __init__(self, recordings: Path) -> None:
         """Sort the exchanges: open to all, behind the account, or refused."""
-        self._answers: dict[str, Answer] = {}
+        self.refusals = 0
+        self._answers: dict[str, tuple[str, Answer]] = {}
         self._open_actions: set[str] = set()
         self._refusal: Answer
         for file in sorted(recordings.glob("*.json")):
@@ -87,20 +113,35 @@ class Camera:
             if request.has_login and not request.is_authorized:
                 self._refusal = answer
                 continue
-            self._answers[request.action] = answer
+            self._answers[request.action] = sent["path"], answer
             if not request.has_login:
                 self._open_actions.add(request.action)
+        # Some cameras answer a wrong password as they answer the right one.
+        self._takes_any_password = self._refusal.status == 200
+        self.port = int(re.search(rf"{RECORDED_HOST}:(\d+)", str(self._answers))[1])
 
-    def answer(self, request: Request, host: str) -> Answer:
+    def answer(self, request: Request, path: str, host: str) -> Answer:
         """Answer as the real camera would, at the address it was asked on."""
-        if request.action not in self._open_actions and not request.is_authorized:
+        if path not in {known for known, _ in self._answers.values()}:
+            return Answer(404, "")
+        if not (
+            request.action in self._open_actions
+            or request.is_authorized
+            or (request.has_login and self._takes_any_password)
+        ):
+            self.refusals += request.has_login
             return self._refusal
-        if request.action not in self._answers:
+        recorded_path, (status, body) = self._answers.get(
+            request.action, (None, (0, ""))
+        )
+        if recorded_path != path:
             action = request.action.rpartition("}")[2]
             return Answer(400, NOT_IMPLEMENTED.format(action=action))
-        status, body = self._answers[request.action]
         if request.action == CLOCK_ACTION:
             body = _set_clock(body)
+        # Only the first stream was recorded. The other one is its neighbour.
+        if request.action == STREAM_ACTION and not request.asks_for("profile_1"):
+            body = body.replace("/stream1", "/stream2").replace("ch00_1", "ch00_0")
         return Answer(status, body.replace(RECORDED_HOST, host))
 
 
@@ -122,16 +163,61 @@ class Handler(BaseHTTPRequestHandler):
         """Answer one SOAP request."""
         request = Request(self.rfile.read(int(self.headers["Content-Length"])))
         host = self.headers["Host"].partition(":")[0]
-        status, body = self.camera.answer(request, host)
-        self.log_message("%s -> %s", request.action, status)
-        content = body.encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/soap+xml; charset=utf-8")
-        self.send_header("Content-Length", str(len(content)))
-        self.end_headers()
-        self.wfile.write(content)
+        status, body = self.camera.answer(request, self.path, host)
+        self.log_message("%s %s -> %s", self.path, request.action, status)
+        _send(self, status, body, "application/soap+xml; charset=utf-8")
+
+
+class Control(BaseHTTPRequestHandler):
+    """The bench's hand on the camera."""
+
+    camera: Camera
+    power: ThreadingHTTPServer | None = None
+
+    def do_GET(self) -> None:
+        """Switch the camera (/on, /off), or count the refused passwords (/refusals)."""
+        if self.path == "/refusals":
+            return _send(self, 200, str(self.camera.refusals), "text/plain")
+        if Control.power:
+            Control.power.shutdown()
+            Control.power.server_close()
+            Control.power = None
+        if self.path == "/on":
+            Control.power = ThreadingHTTPServer(("", self.camera.port), Handler)
+            threading.Thread(target=Control.power.serve_forever, daemon=True).start()
+        self.camera.refusals = 0
+        return _send(self, 200, "", "text/plain")
+
+
+def _send(handler: BaseHTTPRequestHandler, status: int, body: str, kind: str) -> None:
+    content = body.encode()
+    handler.send_response(status)
+    handler.send_header("Content-Type", kind)
+    handler.send_header("Content-Length", str(len(content)))
+    handler.end_headers()
+    handler.wfile.write(content)
+
+
+def announce(port: int) -> None:
+    """Answer whoever looks for cameras on the network."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as listener:
+        listener.bind(("", DISCOVERY_PORT))
+        group = struct.pack("4sL", socket.inet_aton(DISCOVERY_GROUP), socket.INADDR_ANY)
+        listener.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, group)
+        while True:
+            question, sender = listener.recvfrom(65535)
+            asked = ET.fromstring(question).findtext(".//{*}MessageID", default="")
+            host = socket.gethostbyname(socket.gethostname())
+            answer = ANNOUNCEMENT.format(question=asked, host=host, port=port)
+            listener.sendto(answer.encode(), sender)
 
 
 if __name__ == "__main__":
-    Handler.camera = Camera(Path(sys.argv[1]))
-    ThreadingHTTPServer(("", PORT), Handler).serve_forever()
+    Handler.camera = Control.camera = Camera(Path(sys.argv[1]))
+    if "--quiet" not in sys.argv:
+        threading.Thread(
+            target=announce, args=(Handler.camera.port,), daemon=True
+        ).start()
+    Control.power = ThreadingHTTPServer(("", Handler.camera.port), Handler)
+    threading.Thread(target=Control.power.serve_forever, daemon=True).start()
+    ThreadingHTTPServer(("", CONTROL_PORT), Control).serve_forever()

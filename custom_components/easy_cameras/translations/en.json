@@ -1,10 +1,117 @@
 {
+  "common": {
+    "add": "Add a camera",
+    "cameras": "Cameras",
+    "off": "Does not answer. Is it switched on, and on the network?",
+    "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will send your cameras to Frigate.",
+    "send_to_frigate": "Send my cameras to Frigate"
+  },
   "config": {
     "step": {
       "user": {
         "title": "Easy Cameras",
-        "description": "Install Easy Cameras?"
+        "description": "Install Easy Cameras, then look for your cameras?"
       }
+    }
+  },
+  "config_subentries": {
+    "camera": {
+      "entry_type": "Camera",
+      "initiate_flow": {
+        "user": "Add a camera"
+      },
+      "progress": {
+        "search": "Looking for cameras on your network. It takes a few seconds."
+      },
+      "step": {
+        "pick": {
+          "title": "Which camera?",
+          "data": {
+            "camera": "Cameras found"
+          }
+        },
+        "address": {
+          "title": "Where is the camera?",
+          "description": "Its address is in its own app, often under Network or About.",
+          "data": {
+            "address": "Address"
+          }
+        },
+        "account": {
+          "title": "Sign in to the camera",
+          "description": "{camera}\n\nUse the account of the camera itself, not of its app. On a Tapo, you create it in the app: Advanced settings, then Camera account.",
+          "data": {
+            "name": "Name",
+            "area_id": "Room",
+            "username": "Username",
+            "password": "Password"
+          }
+        },
+        "check": {
+          "title": "Is it the right camera?",
+          "description": "![]({picture})",
+          "menu_options": {
+            "finish": "Yes, add it",
+            "other": "No, pick another one"
+          }
+        },
+        "frigate_failed": {
+          "title": "Frigate did not take the camera",
+          "description": "It works in Home Assistant. Without Frigate, there is no recording or detection.",
+          "menu_options": {
+            "finish": "Try again",
+            "without_frigate": "Go on without Frigate"
+          }
+        }
+      },
+      "error": {
+        "auth_failed": "The camera refused this username or password. Check them before you try again: some cameras lock after a few mistakes.",
+        "cannot_connect": "The camera stopped answering. Is it still on?",
+        "no_camera": "No camera answers at this address.",
+        "no_h264": "This camera sends its video in H.265. Pick H.264 in its app, then try again.",
+        "no_picture": "The camera answers but gives no picture. Check the username and password.",
+        "not_supported": "This camera does not speak ONVIF. Easy Cameras cannot add it yet.",
+        "nothing_found": "No camera found. Check that it is on and on the same network, or type its address.",
+        "unexpected": "Home Assistant's ONVIF integration answered something unexpected. The camera was not added.",
+        "onvif_error": "Home Assistant's ONVIF integration cannot read what this camera answers. Easy Cameras cannot add it yet."
+      },
+      "abort": {
+        "already_added": "This camera is already in Easy Cameras.",
+        "uninstalled": "Easy Cameras was uninstalled."
+      }
+    }
+  },
+  "issues": {
+    "still_in_frigate": {
+      "title": "Frigate still has the camera {name}",
+      "description": "Frigate did not answer when you removed it. Remove the camera `{camera}` in Frigate."
+    }
+  },
+  "selector": {
+    "camera": {
+      "options": {
+        "not_listed": "My camera is not in the list"
+      }
+    }
+  },
+  "exceptions": {
+    "no_frigate": {
+      "message": "Frigate is not connected to Home Assistant."
+    },
+    "not_running": {
+      "message": "Easy Cameras is not running."
+    },
+    "not_sent_frigate": {
+      "message": "Frigate did not take the camera {name}. Is Frigate running?"
+    },
+    "not_sent_cannot_connect": {
+      "message": "The camera {name} does not answer. Switch it on, then try again."
+    }
+  },
+  "services": {
+    "send_to_frigate": {
+      "name": "Send my cameras to Frigate",
+      "description": "Gives Frigate the cameras it does not have yet, to record them and detect people."
     }
   }
 }

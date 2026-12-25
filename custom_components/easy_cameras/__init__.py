@@ -1,14 +1,84 @@
 """Add a camera to Home Assistant by setting up the integrations it needs."""
 
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+from dataclasses import dataclass
+
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigSubentry,
+)
+from homeassistant.const import Platform
+from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.typing import ConfigType
+
+from . import page
+from .cameras import async_remove, async_send_to_frigate
+from .const import DOMAIN
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+PLATFORMS = [Platform.BINARY_SENSOR]
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+@dataclass
+class Running:
+    """What a running Easy Cameras remembers."""
+
+    page: page.CamerasPage
+    cameras: dict[str, ConfigSubentry]
+
+
+type EasyCamerasConfigEntry = ConfigEntry[Running]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Offer the action behind the page's Frigate button."""
+
+    async def send_to_frigate(call: ServiceCall) -> None:
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="not_running"
+            )
+        await async_send_to_frigate(hass, entries[0])
+
+    hass.services.async_register(DOMAIN, "send_to_frigate", send_to_frigate)
+    return True
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> bool:
     """Set up Easy Cameras."""
+    running = Running(await page.async_show(hass, entry), dict(entry.subentries))
+    entry.runtime_data = running
+
+    @callback
+    def other_changed(change: ConfigEntryChange, other: ConfigEntry) -> None:
+        # Frigate or a camera came or went: the page is no longer true.
+        if other is not entry:
+            running.page.async_refresh()
+
+    entry.async_on_unload(
+        async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, other_changed)
+    )
+    entry.async_on_unload(entry.add_update_listener(_async_updated))
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Unload Easy Cameras."""
-    return True
+async def async_unload_entry(
+    hass: HomeAssistant, entry: EasyCamerasConfigEntry
+) -> bool:
+    """Unload Easy Cameras. The cameras stay: they work without it."""
+    page.async_hide(hass)
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def _async_updated(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
+    """Follow the user, who added, changed or removed a camera."""
+    known = entry.runtime_data.cameras
+    for camera in [known[key] for key in known.keys() - entry.subentries.keys()]:
+        await async_remove(hass, camera)
+    await hass.config_entries.async_reload(entry.entry_id)

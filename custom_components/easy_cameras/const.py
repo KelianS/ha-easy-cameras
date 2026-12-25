@@ -1,3 +1,21 @@
 """Constants for Easy Cameras."""
 
+import logging
+
 DOMAIN = "easy_cameras"
+LOGGER = logging.getLogger(__package__)
+
+# What a camera's subentry holds.
+CONF_ONVIF = "onvif"
+CONF_ONVIF_IS_OURS = "onvif_is_ours"
+CONF_FRIGATE = "frigate"
+CONF_FRIGATE_IS_OURS = "frigate_is_ours"
+
+
+class CannotAdd(Exception):
+    """The camera cannot be added, for a reason the translations explain."""
+
+    def __init__(self, reason: str) -> None:
+        """Keep the reason."""
+        super().__init__(reason)
+        self.reason = reason

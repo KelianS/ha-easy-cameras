@@ -1,0 +1,35 @@
+# The picture of the recorded V380 Pro: two streams, with sound, and no account asked.
+rtspAddress: :554
+rtspTransports: [tcp]
+rtmp: no
+hls: no
+webrtc: no
+srt: no
+
+authInternalUsers:
+  - user: any
+    permissions:
+      - action: read
+  - user: any
+    ips: [127.0.0.1, "::1"]
+    permissions:
+      - action: publish
+
+paths:
+  live/ch00_1:
+    runOnInit: >-
+      ffmpeg -loglevel warning -re
+      -f lavfi -i testsrc2=size=1920x1080:rate=10
+      -f lavfi -i sine=frequency=440:sample_rate=8000
+      -c:v libx264 -profile:v main -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 20
+      -c:a aac
+      -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:554/live/ch00_1
+    runOnInitRestart: yes
+  # Only the first stream was recorded: the address of this one is a guess.
+  live/ch00_0:
+    runOnInit: >-
+      ffmpeg -loglevel warning -re
+      -f lavfi -i testsrc2=size=640x480:rate=10
+      -c:v libx264 -profile:v main -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 20
+      -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:554/live/ch00_0
+    runOnInitRestart: yes
