@@ -1,0 +1,34 @@
+# Every command of the repository. They only need Docker; on Windows, Docker is in WSL.
+version: "3"
+
+vars:
+  COMPOSE: '{{if eq OS "windows"}}wsl {{end}}docker compose -f bench/compose.yml'
+
+tasks:
+  default:
+    silent: true
+    cmd: task --list
+
+  check:
+    desc: Everything a pull request must pass (about a minute)
+    deps: [lint, hassfest, bench]
+
+  lint:
+    desc: Style and rules of the repository (a few seconds)
+    cmd: "{{.COMPOSE}} run --rm --build checks"
+
+  hassfest:
+    desc: Home Assistant's own check of the integration
+    cmd: "{{.COMPOSE}} run --rm hassfest"
+
+  bench:
+    desc: Play every scenario of specs/ on a new Home Assistant, with Frigate and a camera
+    cmd: "{{.COMPOSE}} up --build --exit-code-from tests"
+
+  up:
+    desc: Start the bench to look around, on http://localhost:18123
+    cmd: "{{.COMPOSE}} up --wait homeassistant frigate"
+
+  down:
+    desc: Stop the bench and forget it
+    cmd: "{{.COMPOSE}} --profile checks down"

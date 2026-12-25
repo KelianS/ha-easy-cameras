@@ -1,0 +1,14 @@
+[tool.ruff]
+target-version = "py314"
+
+[tool.ruff.lint]
+select = ["B", "D", "E", "F", "I", "SIM", "UP"]
+ignore = [
+  "D203", # The opposite of D211.
+  "D213", # The opposite of D212.
+  "E501", # The formatter decides where a line ends.
+]
+isort.force-sort-within-sections = true
+
+[tool.ruff.lint.per-file-ignores]
+"**/test_*.py" = ["D103"] # The sentence of a step, or the name of a test, says it.
