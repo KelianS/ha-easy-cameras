@@ -1,6 +1,5 @@
 # Home Assistant, Frigate and a simulated camera, started from scratch on every run.
-# Run the tests:    docker compose -f bench/compose.yml up --build --exit-code-from tests
-# Look around:      docker compose -f bench/compose.yml up --wait homeassistant frigate
+# The commands are in Taskfile.yml.
 name: easy-cameras-bench
 
 services:
@@ -15,7 +14,7 @@ services:
     tmpfs:
       - /config
     volumes:
-      - ../custom_components:/config/custom_components:ro
+      - ${EASY_CAMERAS:-../custom_components}:/config/custom_components:ro
     healthcheck:
       test: curl --fail --silent http://localhost:8123/api/onboarding
       interval: 2s
@@ -67,6 +66,7 @@ services:
       interval: 2s
       start_period: 10s
 
+  # Plays every scenario of specs/.
   tests:
     build: tests
     depends_on:
@@ -79,3 +79,23 @@ services:
     environment:
       HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
       FRIGATE_VERSION: ${FRIGATE_VERSION}
+    volumes:
+      - ../specs:/specs:ro
+      - ./results:/results
+
+  # The checks that need nothing running: style, and the rules of the repository.
+  checks:
+    build: tests
+    profiles: [checks]
+    network_mode: none
+    working_dir: /repo
+    volumes:
+      - ..:/repo:ro
+    command: sh -c "ruff check . && ruff format --check . && pytest -q checks"
+
+  # Home Assistant's own check of an integration.
+  hassfest:
+    image: ghcr.io/home-assistant/hassfest
+    profiles: [checks]
+    volumes:
+      - ..:/github/workspace:ro

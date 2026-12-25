@@ -1,11 +1,15 @@
 """The running bench, as the tests see it."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+import json
+import re
 import time
 from typing import Any
+from urllib.parse import urljoin
 
 import pytest
 import requests
+import websocket
 
 HOME_ASSISTANT = "http://homeassistant:8123"
 CLIENT_ID = f"{HOME_ASSISTANT}/"
@@ -16,6 +20,7 @@ class HomeAssistant:
 
     def __init__(self, access_token: str) -> None:
         """Keep the token for every request."""
+        self._access_token = access_token
         self._session = requests.Session()
         self._session.headers["Authorization"] = f"Bearer {access_token}"
 
@@ -24,6 +29,63 @@ class HomeAssistant:
         response = self._session.get(f"{HOME_ASSISTANT}/api/{path}", timeout=30)
         response.raise_for_status()
         return response
+
+    def entries(self, integration: str) -> list[dict[str, Any]]:
+        """List what is installed of an integration."""
+        return self.get(f"config/config_entries/entry?domain={integration}").json()
+
+    def remove(self, entry: dict[str, Any]) -> None:
+        """Uninstall one entry."""
+        path = f"config/config_entries/entry/{entry['entry_id']}"
+        response = self._session.delete(f"{HOME_ASSISTANT}/api/{path}", timeout=60)
+        response.raise_for_status()
+
+    def wait_for_camera(self) -> str:
+        """Return the camera on show, once Home Assistant has it."""
+        return wait_for(
+            lambda: next(
+                (
+                    state["entity_id"]
+                    for state in self.get("states").json()
+                    if state["entity_id"].startswith("camera.")
+                ),
+                None,
+            ),
+            "The camera in Home Assistant",
+        )
+
+    def open_live_video(self, camera: str) -> str:
+        """Open the live video as the app does, and return its address."""
+        link = websocket.create_connection(
+            f"{HOME_ASSISTANT.replace('http', 'ws')}/api/websocket", timeout=60
+        )
+        try:
+            link.recv()
+            link.send(json.dumps({"type": "auth", "access_token": self._access_token}))
+            link.recv()
+            link.send(
+                json.dumps({"id": 1, "type": "camera/stream", "entity_id": camera})
+            )
+            answer = json.loads(link.recv())
+        finally:
+            link.close()
+        assert answer["success"], answer
+        return urljoin(HOME_ASSISTANT, answer["result"]["url"])
+
+    def wait_for_video(self, live: str, pieces: int) -> list[bytes]:
+        """Download the first pieces of a live video."""
+        playlist = urljoin(live, _addresses(requests.get(live, timeout=30).text)[0])
+
+        def download() -> list[bytes] | None:
+            addresses = _addresses(requests.get(playlist, timeout=30).text)
+            if len(addresses) < pieces:
+                return None
+            return [
+                requests.get(urljoin(playlist, address), timeout=30).content
+                for address in addresses[:pieces]
+            ]
+
+        return wait_for(download, "The live video")
 
     def start_flow(self, integration: str) -> dict[str, Any]:
         """Open an integration's setup dialog, and return its first screen."""
@@ -41,6 +103,10 @@ class HomeAssistant:
         )
         response.raise_for_status()
         return response.json()
+
+
+def _addresses(playlist: str) -> list[str]:
+    return re.findall(r"^(?!#)\S+", playlist, flags=re.MULTILINE)
 
 
 def wait_for[T](find: Callable[[], T | None], what: str, seconds: int = 60) -> T:
@@ -78,4 +144,19 @@ def home_assistant() -> HomeAssistant:
         timeout=30,
     )
     token.raise_for_status()
-    return HomeAssistant(token.json()["access_token"])
+    signed_in = HomeAssistant(token.json()["access_token"])
+    wait_for(
+        lambda: signed_in.get("config").json()["state"] == "RUNNING",
+        "Home Assistant running",
+        seconds=180,
+    )
+    return signed_in
+
+
+@pytest.fixture(autouse=True)
+def _nothing_left_behind(home_assistant: HomeAssistant) -> Iterator[None]:
+    """Uninstall what a scenario installed, so the next one starts from nothing."""
+    yield
+    for integration in ("easy_cameras", "onvif"):
+        for entry in home_assistant.entries(integration):
+            home_assistant.remove(entry)
