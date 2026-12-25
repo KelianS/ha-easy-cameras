@@ -1,4 +1,3 @@
-gherkin-official==43.1.2
 pillow==13.0.0
 pytest==9.2.0
 pytest-bdd==9.0.1

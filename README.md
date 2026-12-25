@@ -48,15 +48,12 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 ## Tested for real
 
-What Easy Cameras does is written in plain sentences in [`specs/`](specs/). Each one is played on a
-real Home Assistant, with a real Frigate and a simulated camera that replays the answers recorded on
-a real one. You only need Docker:
+[`specs/`](specs/) says what works. Every line of it is played on a real Home Assistant, with a real
+Frigate and a simulated camera:
 
 ```sh
 docker compose -f bench/compose.yml up --build --exit-code-from tests
 ```
-
-[How a change is made](CONTRIBUTING.md) says the rest.
 
 ## Privacy
 

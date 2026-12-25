@@ -7,8 +7,6 @@ from pathlib import Path
 import re
 import subprocess
 
-import specs
-
 ROOT = Path(__file__).parent.parent
 TRANSLATIONS = ROOT / "custom_components/easy_cameras/translations"
 
@@ -86,10 +84,9 @@ def test_text_should_hold_no_private_value_when_published() -> None:
 
 def test_scenario_should_hold_no_jargon_when_the_owner_reads_it() -> None:
     found = [
-        f"{title.scenario}: {sentence}"
-        for title, steps in specs.read(ROOT / "specs").items()
-        for sentence in (title.scenario, *steps)
-        if JARGON.search(sentence)
+        where
+        for where, line in lines()
+        if where.startswith("specs/") and JARGON.search(line)
     ]
 
     assert found == []

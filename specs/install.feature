@@ -1,13 +1,12 @@
 Feature: Install Easy Cameras
-  One confirmation on Home Assistant's own screen, nothing to fill in.
 
-  Scenario: Installing Easy Cameras
+  Scenario: First time
     When I add Easy Cameras
-    Then Home Assistant asks to confirm, and nothing else
+    Then Home Assistant only asks to confirm
     When I confirm
-    Then Easy Cameras is installed and running
+    Then Easy Cameras is running
 
-  Scenario: Installing it a second time
+  Scenario: Second time
     Given Easy Cameras is installed
     When I add Easy Cameras
     Then Home Assistant says it is already installed

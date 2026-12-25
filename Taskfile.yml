@@ -10,11 +10,11 @@ tasks:
     cmd: task --list
 
   check:
-    desc: Everything a pull request must pass (about a minute)
+    desc: Everything a pull request must pass , in about a minute
     deps: [lint, hassfest, bench]
 
   lint:
-    desc: Style and rules of the repository (a few seconds)
+    desc: Style and rules of the repository
     cmd: "{{.COMPOSE}} run --rm --build checks"
 
   hassfest:

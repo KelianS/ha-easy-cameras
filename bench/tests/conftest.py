@@ -11,9 +11,8 @@ import pytest
 import requests
 import websocket
 
-pytest_plugins = ["results"]
-
 HOME_ASSISTANT = "http://homeassistant:8123"
+FRIGATE = "http://frigate:5000"
 CLIENT_ID = f"{HOME_ASSISTANT}/"
 
 

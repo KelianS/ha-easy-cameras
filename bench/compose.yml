@@ -14,7 +14,7 @@ services:
     tmpfs:
       - /config
     volumes:
-      - ${EASY_CAMERAS:-../custom_components}:/config/custom_components:ro
+      - ../custom_components:/config/custom_components:ro
     healthcheck:
       test: curl --fail --silent http://localhost:8123/api/onboarding
       interval: 2s
@@ -81,7 +81,6 @@ services:
       FRIGATE_VERSION: ${FRIGATE_VERSION}
     volumes:
       - ../specs:/specs:ro
-      - ./results:/results
 
   # The checks that need nothing running: style, and the rules of the repository.
   checks:
@@ -89,8 +88,6 @@ services:
     profiles: [checks]
     network_mode: none
     working_dir: /repo
-    environment:
-      PYTHONPATH: bench/tests
     volumes:
       - ..:/repo:ro
     command: sh -c "ruff check . && ruff format --check . && pytest -q checks"
