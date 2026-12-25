@@ -1,0 +1,11 @@
+# No camera yet: Easy Cameras will add them through Frigate's API.
+mqtt:
+  host: mosquitto
+
+detectors:
+  cpu:
+    type: cpu
+
+cameras: {}
+
+version: 0.18-0

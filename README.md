@@ -39,11 +39,23 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 ## Roadmap
 
-- [ ] Test bench: Home Assistant, Frigate and a simulated camera
+- [x] Test bench: Home Assistant, Frigate and a simulated camera
 - [ ] Add an ONVIF camera from start to finish
 - [ ] V380 cameras
 - [ ] iCSee and Tapo cameras
 - [ ] Release on the Home Assistant Marketplace
+
+## Test bench
+
+One command starts Home Assistant, Frigate and a simulated camera from scratch, then tests them
+together. It only needs Docker:
+
+```sh
+docker compose -f bench/compose.yml up --build --exit-code-from tests
+```
+
+The simulated camera replays the ONVIF answers recorded on a real one, with every private value
+replaced.
 
 ## Privacy
 

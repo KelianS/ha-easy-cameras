@@ -1,0 +1,81 @@
+# Home Assistant, Frigate and a simulated camera, started from scratch on every run.
+# Run the tests:    docker compose -f bench/compose.yml up --build --exit-code-from tests
+# Look around:      docker compose -f bench/compose.yml up --wait homeassistant frigate
+name: easy-cameras-bench
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:${HOME_ASSISTANT_VERSION}
+    attach: false
+    depends_on:
+      camera-onvif:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:18123:8123"
+    tmpfs:
+      - /config
+    volumes:
+      - ../custom_components:/config/custom_components:ro
+    healthcheck:
+      test: curl --fail --silent http://localhost:8123/api/onboarding
+      interval: 2s
+      start_period: 3m
+
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:${FRIGATE_VERSION}
+    attach: false
+    depends_on:
+      - mosquitto
+    ports:
+      - "127.0.0.1:15000:5000"
+    shm_size: 128mb
+    tmpfs:
+      - /config
+      - /media/frigate
+      - /tmp/cache
+    volumes:
+      - ./frigate/config.yml:/config/config.yml:ro
+
+  mosquitto:
+    image: eclipse-mosquitto:2.1.4-alpine
+    attach: false
+    command: mosquitto -c /mosquitto-no-auth.conf
+
+  # One camera, two servers: its picture (RTSP) and its description (ONVIF) share one address.
+  camera:
+    image: bluenviron/mediamtx:1.23.0-ffmpeg
+    attach: false
+    volumes:
+      - ./camera/mediamtx.yml:/mediamtx.yml:ro
+    healthcheck:
+      test: ffprobe -v error -rtsp_transport tcp rtsp://fixture-user:fixture-pass@localhost:554/stream1
+      interval: 2s
+      start_period: 30s
+
+  camera-onvif:
+    image: python:3.14-alpine
+    attach: false
+    network_mode: service:camera
+    depends_on:
+      camera:
+        condition: service_healthy
+    command: python -u /camera/onvif_server.py /camera/recordings/tapo-c200
+    volumes:
+      - ./camera:/camera:ro
+    healthcheck:
+      test: nc -z 127.0.0.1 2020
+      interval: 2s
+      start_period: 10s
+
+  tests:
+    build: tests
+    depends_on:
+      homeassistant:
+        condition: service_healthy
+      frigate:
+        condition: service_healthy
+      camera-onvif:
+        condition: service_healthy
+    environment:
+      HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
+      FRIGATE_VERSION: ${FRIGATE_VERSION}
