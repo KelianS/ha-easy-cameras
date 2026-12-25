@@ -147,6 +147,7 @@ async def async_show(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
         config={"mode": page.mode},
         update=True,
     )
+    page.async_refresh()
     return page
 
 
