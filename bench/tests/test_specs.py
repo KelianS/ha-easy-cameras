@@ -28,15 +28,23 @@ scenarios("/specs")
 
 
 @given("Easy Cameras is installed")
-@when("I add Easy Cameras and confirm")
-def install(home_assistant: HomeAssistant) -> None:
-    confirmation = home_assistant.start_flow("easy_cameras")
-    home_assistant.answer_flow(confirmation, {})
+def installed(home_assistant: HomeAssistant) -> None:
+    confirm(home_assistant, add(home_assistant))
 
 
-@when("I add Easy Cameras again", target_fixture="screen")
-def install_again(home_assistant: HomeAssistant) -> dict[str, Any]:
+@when("I add Easy Cameras", target_fixture="screen")
+def add(home_assistant: HomeAssistant) -> dict[str, Any]:
     return home_assistant.start_flow("easy_cameras")
+
+
+@then("Home Assistant asks to confirm, and nothing else")
+def asks_to_confirm(screen: dict[str, Any]) -> None:
+    assert (screen["type"], screen["data_schema"]) == ("form", [])
+
+
+@when("I confirm")
+def confirm(home_assistant: HomeAssistant, screen: dict[str, Any]) -> None:
+    home_assistant.answer_flow(screen, {})
 
 
 @then("Easy Cameras is installed and running")
@@ -53,7 +61,7 @@ def is_already_installed(screen: dict[str, Any]) -> None:
 # What Home Assistant does on its own
 
 
-@given("an ONVIF camera on the network", target_fixture="camera")
+@given("a simulated ONVIF camera on the network", target_fixture="camera")
 def camera_on_the_network() -> dict[str, Any]:
     return CAMERA
 
@@ -99,8 +107,8 @@ def live_video_plays(home_assistant: HomeAssistant) -> None:
     assert second not in (b"", first)
 
 
-@then("Home Assistant says the password is wrong")
-def says_the_password_is_wrong(screen: dict[str, Any]) -> None:
+@then("Home Assistant refuses the password")
+def refuses_the_password(screen: dict[str, Any]) -> None:
     assert screen["errors"] == {"password": "auth_failed"}
 
 
@@ -112,14 +120,14 @@ def no_camera_is_added(home_assistant: HomeAssistant) -> None:
 # The versions everything is tested with
 
 
-@then("Home Assistant runs the version of the bench")
+@then("Home Assistant runs the version the tests are meant for")
 def home_assistant_version(home_assistant: HomeAssistant) -> None:
     version = home_assistant.get("config").json()["version"]
     assert version == os.environ["HOME_ASSISTANT_VERSION"]
 
 
-@then("Frigate runs the version of the bench")
+@then("Frigate runs the version the tests are meant for")
 def frigate_version() -> None:
     version = requests.get(f"{FRIGATE}/api/version", timeout=30).text
-    # Frigate adds its build to the version: 0.18.4-1a2b3c4.
+    # Frigate adds its build to the version, after a dash.
     assert version.partition("-")[0] == os.environ["FRIGATE_VERSION"]

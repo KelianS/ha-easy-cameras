@@ -2,7 +2,7 @@ Feature: What Home Assistant does on its own
   Easy Cameras relies on this and does not redo it. A change here breaks it.
 
   Background:
-    Given an ONVIF camera on the network
+    Given a simulated ONVIF camera on the network
 
   Scenario: The right password gives the picture
     When I add the camera to Home Assistant with the right password
@@ -10,7 +10,7 @@ Feature: What Home Assistant does on its own
 
   Scenario: A wrong password is refused
     When I add the camera to Home Assistant with a wrong password
-    Then Home Assistant says the password is wrong
+    Then Home Assistant refuses the password
     And no camera is added
 
   Scenario: The live video plays without Frigate

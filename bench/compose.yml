@@ -89,6 +89,8 @@ services:
     profiles: [checks]
     network_mode: none
     working_dir: /repo
+    environment:
+      PYTHONPATH: bench/tests
     volumes:
       - ..:/repo:ro
     command: sh -c "ruff check . && ruff format --check . && pytest -q checks"

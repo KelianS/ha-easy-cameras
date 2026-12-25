@@ -1,10 +1,9 @@
 """The review sheet tells the owner the truth."""
 
-import json
 from pathlib import Path
 
 import pytest
-from review_sheet import read_results, write
+from review_sheet import write
 
 import specs
 from specs import Title
@@ -13,7 +12,7 @@ ADD = Title("Cameras", "Adding a camera")
 CUT = Title("Cameras", "Cutting a camera")
 
 
-def test_sheet_should_say_a_new_scenario_proves_the_change_when_it_failed_before() -> (
+def test_sheet_should_say_a_new_scenario_needs_the_change_when_it_failed_before() -> (
     None
 ):
     sheet = write({}, {ADD: ["Then it is added"]}, {ADD: True}, {ADD: False})
@@ -24,7 +23,9 @@ def test_sheet_should_say_a_new_scenario_proves_the_change_when_it_failed_before
     assert "Fails without this pull request" in sheet
 
 
-def test_sheet_should_say_a_new_scenario_proves_nothing_when_it_passed_before() -> None:
+def test_sheet_should_say_a_new_scenario_was_already_true_when_it_passed_before() -> (
+    None
+):
     sheet = write({}, {ADD: ["Then it is added"]}, {ADD: True}, {ADD: True})
 
     assert "Already true before this pull request" in sheet
@@ -54,17 +55,6 @@ def test_sheet_should_count_a_scenario_as_failed_when_it_was_not_played() -> Non
     assert "❌ not played: **Cutting a camera**" in sheet
 
 
-def test_results_should_fail_an_outline_when_one_example_fails(tmp_path: Path) -> None:
-    def example(status: str) -> dict:
-        return {"name": ADD.scenario, "steps": [{"result": {"status": status}}]}
-
-    report = [{"name": "Cameras", "elements": [example("failed"), example("passed")]}]
-    file = tmp_path / "scenarios.json"
-    file.write_text(json.dumps(report))
-
-    assert read_results(file) == {ADD: False}
-
-
 def test_specs_should_include_the_shared_sentences_when_there_is_a_background(
     tmp_path: Path,
 ) -> None:
@@ -75,6 +65,32 @@ def test_specs_should_include_the_shared_sentences_when_there_is_a_background(
     )
 
     assert specs.read(tmp_path) == {ADD: ["Given a camera", "Then it is added"]}
+
+
+def test_specs_should_include_the_values_when_a_sentence_has_a_table(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "cameras.feature").write_text(
+        "Feature: Cameras\n"
+        "  Scenario: Adding a camera\n"
+        "    Given these cameras\n      | Garden | off |\n"
+    )
+
+    assert specs.read(tmp_path) == {ADD: ["Given these cameras", "Garden | off"]}
+
+
+def test_specs_should_be_refused_when_a_title_changes_with_its_examples(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "cameras.feature").write_text(
+        "Feature: Cameras\n"
+        "  Scenario Outline: Adding a <brand> camera\n"
+        "    Then it is added\n"
+        "    Examples:\n      | brand |\n      | Tapo |\n"
+    )
+
+    with pytest.raises(ValueError, match="changes with its examples"):
+        specs.read(tmp_path)
 
 
 def test_specs_should_be_refused_when_two_scenarios_have_the_same_name(

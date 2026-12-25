@@ -24,6 +24,8 @@ def read(folder: Path) -> Specs:
         feature = Parser().parse(file.read_text(encoding="utf-8"))["feature"]
         for name, sentences in _scenarios(feature["children"], []):
             title = Title(feature["name"], name)
+            if "<" in name:
+                raise ValueError(f"{file.name}: {name!r} changes with its examples")
             if title in specs:
                 raise ValueError(f"{file.name}: two scenarios are named {name!r}")
             specs[title] = sentences
@@ -45,8 +47,15 @@ def _scenarios(
 
 
 def _sentences(block: dict[str, Any]) -> list[str]:
-    lines = [f"{step['keyword'].strip()} {step['text']}" for step in block["steps"]]
+    lines: list[str] = []
+    for step in block["steps"]:
+        lines.append(f"{step['keyword'].strip()} {step['text']}")
+        lines += _rows(step.get("dataTable", {}).get("rows", []))
+        lines += step.get("docString", {}).get("content", "").splitlines()
     for examples in block.get("examples", []):
-        for row in [examples["tableHeader"], *examples["tableBody"]]:
-            lines.append(" | ".join(cell["value"] for cell in row["cells"]))
+        lines += _rows([examples["tableHeader"], *examples["tableBody"]])
     return lines
+
+
+def _rows(rows: list[dict[str, Any]]) -> list[str]:
+    return [" | ".join(cell["value"] for cell in row["cells"]) for row in rows]

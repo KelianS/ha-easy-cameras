@@ -1,8 +1,8 @@
 Feature: The versions everything is tested with
-  The numbers are in bench/.env, and nowhere else.
+  They are set in bench/.env.
 
   Scenario: Home Assistant is the expected version
-    Then Home Assistant runs the version of the bench
+    Then Home Assistant runs the version the tests are meant for
 
   Scenario: Frigate is the expected version
-    Then Frigate runs the version of the bench
+    Then Frigate runs the version the tests are meant for

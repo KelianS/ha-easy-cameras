@@ -21,16 +21,10 @@ def read_results(file: Path) -> Results:
     """Return whether each scenario that was played passed."""
     if not file.exists():
         return {}
-    results: Results = {}
-    for feature in json.loads(file.read_text(encoding="utf-8")):
-        for scenario in feature["elements"]:
-            title = Title(feature["name"], scenario["name"])
-            passed = all(
-                step["result"]["status"] == "passed" for step in scenario["steps"]
-            )
-            # An outline is played once per example: one failure fails it.
-            results[title] = results.get(title, True) and passed
-    return results
+    return {
+        Title(played["feature"], played["scenario"]): played["passed"]
+        for played in json.loads(file.read_text(encoding="utf-8"))
+    }
 
 
 def write(before: Specs, after: Specs, results: Results, on_old: Results) -> str:
@@ -86,7 +80,7 @@ def _quote(sentences: list[str]) -> list[str]:
 def _proof(title: Title, on_old: Results) -> str:
     return {
         True: "_Already true before this pull request._",
-        False: "_Fails without this pull request: it proves the change._",
+        False: "_Fails without this pull request._",
         None: "_Not played without this pull request._",
     }[on_old.get(title)]
 

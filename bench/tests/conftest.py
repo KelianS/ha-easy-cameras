@@ -11,6 +11,8 @@ import pytest
 import requests
 import websocket
 
+pytest_plugins = ["results"]
+
 HOME_ASSISTANT = "http://homeassistant:8123"
 CLIENT_ID = f"{HOME_ASSISTANT}/"
 
@@ -55,7 +57,7 @@ class HomeAssistant:
         )
 
     def open_live_video(self, camera: str) -> str:
-        """Open the live video as the app does, and return its address."""
+        """Open the live video, and return its address."""
         link = websocket.create_connection(
             f"{HOME_ASSISTANT.replace('http', 'ws')}/api/websocket", timeout=60
         )
