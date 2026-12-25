@@ -15,9 +15,9 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import cached_json_fragment, json_fragment
 from homeassistant.helpers.translation import async_get_translations
 
-from . import frigate
+from . import frigate, onvif
 from .cameras import best_picture
-from .const import CONF_FRIGATE, DOMAIN
+from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
 
 PATH = "easy-cameras"
 
@@ -26,6 +26,10 @@ FRIGATE_GUIDES = {
     "install": "https://docs.frigate.video/frigate/installation",
     "connect": "https://docs.frigate.video/integrations/home-assistant",
 }
+
+
+# The arrows under a picture, in the words of the ONVIF integration's action.
+TURNS = (("pan", "LEFT"), ("tilt", "UP"), ("tilt", "DOWN"), ("pan", "RIGHT"))
 
 
 class CamerasPage(LovelaceConfig):
@@ -47,34 +51,40 @@ class CamerasPage(LovelaceConfig):
     async def async_load(self, force: bool) -> dict[str, Any]:
         texts = await _async_texts(self.hass)
         cameras = list(self._entry.subentries.values())
-        cards = [card for camera in cameras for card in self._cards(camera, texts)]
+        sections = [self._cards(camera, texts) for camera in cameras]
         if frigate.connected(self.hass) is None:
-            cards.append(
-                {
-                    "type": "markdown",
-                    "content": texts["frigate"].format(**FRIGATE_GUIDES),
-                }
+            sections.append(
+                [
+                    {
+                        "type": "markdown",
+                        "content": texts["frigate"].format(**FRIGATE_GUIDES),
+                    }
+                ]
             )
         elif not all(camera.data[CONF_FRIGATE] for camera in cameras):
-            cards.append(
+            sections.append(
+                [
+                    _button(
+                        texts["send_to_frigate"],
+                        "mdi:record-rec",
+                        {
+                            "action": "perform-action",
+                            "perform_action": f"{DOMAIN}.send_to_frigate",
+                        },
+                    )
+                ]
+            )
+        sections.append(
+            [
                 _button(
-                    texts["send_to_frigate"],
-                    "mdi:record-rec",
+                    texts["add"],
+                    "mdi:plus",
                     {
-                        "action": "perform-action",
-                        "perform_action": f"{DOMAIN}.send_to_frigate",
+                        "action": "navigate",
+                        "navigation_path": f"/config/integrations/integration/{DOMAIN}",
                     },
                 )
-            )
-        cards.append(
-            _button(
-                texts["add"],
-                "mdi:plus",
-                {
-                    "action": "navigate",
-                    "navigation_path": f"/config/integrations/integration/{DOMAIN}",
-                },
-            )
+            ]
         )
         return {
             "title": self._title,
@@ -83,7 +93,9 @@ class CamerasPage(LovelaceConfig):
                     "title": self._title,
                     "type": "sections",
                     "max_columns": 3,
-                    "sections": [{"type": "grid", "cards": [card]} for card in cards],
+                    "sections": [
+                        {"type": "grid", "cards": cards} for cards in sections if cards
+                    ],
                 }
             ],
         }
@@ -98,11 +110,12 @@ class CamerasPage(LovelaceConfig):
             "aspect_ratio": "16:9",
             "grid_options": {"columns": 12},
         }
+        shown = [picture, *self._arrows(camera)]
         answers = er.async_get(self.hass).async_get_entity_id(
             "binary_sensor", DOMAIN, camera.subentry_id
         )
         if answers is None:
-            return [picture] if picture["entity"] else []
+            return shown if picture["entity"] else []
         is_on = {"condition": "state", "entity": answers}
         off = {
             "type": "markdown",
@@ -111,16 +124,51 @@ class CamerasPage(LovelaceConfig):
             "grid_options": {"columns": 12},
         }
         return [
-            {
-                "type": "conditional",
-                "conditions": [is_on | {"state": STATE_ON}],
-                "card": picture,
-            },
+            *(
+                {
+                    "type": "conditional",
+                    "conditions": [is_on | {"state": STATE_ON}],
+                    "card": card,
+                }
+                for card in shown
+            ),
             {
                 "type": "conditional",
                 "conditions": [is_on | {"state_not": STATE_ON}],
                 "card": off,
             },
+        ]
+
+    def _arrows(self, camera: ConfigSubentry) -> list[dict]:
+        """Let the ONVIF integration turn the camera, when it can turn."""
+        if not onvif.can_turn(self.hass, camera.data[CONF_ONVIF]):
+            return []
+        target = onvif.camera_entity(self.hass, camera.data[CONF_ONVIF])
+        return [
+            {
+                "type": "horizontal-stack",
+                "cards": [
+                    {
+                        "type": "button",
+                        "icon": f"mdi:arrow-{way.lower()}",
+                        "show_name": False,
+                        "tap_action": {
+                            "action": "perform-action",
+                            "perform_action": f"{onvif.ONVIF}.ptz",
+                            "target": {"entity_id": target},
+                            "data": {
+                                "move_mode": "ContinuousMove",
+                                "continuous_duration": 0.5,
+                                axis: way,
+                            },
+                        },
+                        # A long press turns too, and opens nothing.
+                        "hold_action": {"action": "none"},
+                    }
+                    for axis, way in TURNS
+                ],
+                "grid_options": {"columns": 12},
+            }
         ]
 
     @override

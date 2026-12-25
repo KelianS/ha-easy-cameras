@@ -1,6 +1,7 @@
 """Play the scenarios of specs/. A step checks all that its sentence says."""
 
 import io
+import json
 import socket
 from typing import Any
 
@@ -259,25 +260,35 @@ def home_assistant_has_it_once(home_assistant: HomeAssistant) -> None:
     assert len(home_assistant.cameras()) == 1
 
 
-def page(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
-    """Return the cards the Cameras page shows now."""
+def blocks(home_assistant: HomeAssistant) -> list[list[dict[str, Any]]]:
+    """Return the cards the Cameras page shows now, one above the other in each block."""
     config = home_assistant.ask("lovelace/config", url_path="easy-cameras", force=True)
     [view] = config["views"]
     states = {
         state["entity_id"]: state["state"]
         for state in home_assistant.cameras(all_kinds=True)
     }
-    shown = []
-    for card in (card for section in view["sections"] for card in section["cards"]):
-        if card["type"] != "conditional":
-            shown.append(card)
-            continue
+
+    def is_shown(card: dict[str, Any]) -> bool:
         [condition] = card["conditions"]
         state = states.get(condition["entity"])
-        if state == condition.get("state") or state != condition.get(
+        return state == condition.get("state") or state != condition.get(
             "state_not", state
-        ):
-            shown.append(card["card"])
+        )
+
+    return [
+        [
+            card["card"] if card["type"] == "conditional" else card
+            for card in section["cards"]
+            if card["type"] != "conditional" or is_shown(card)
+        ]
+        for section in view["sections"]
+    ]
+
+
+def page(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return the cards the Cameras page shows now."""
+    shown = [card for block in blocks(home_assistant) for card in block]
     assert shown.pop()["name"] == "Add a camera"
     return shown
 
@@ -361,6 +372,56 @@ def live_video_plays(home_assistant: HomeAssistant) -> None:
     # Two different pieces: the video moves on.
     assert first
     assert second not in (b"", first)
+
+
+def under_the_picture(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return what the page shows under the picture of the only camera."""
+    [[picture, *under]] = wait_for(
+        lambda: [
+            block
+            for block in blocks(home_assistant)
+            if block and block[0]["type"] == "picture-entity"
+        ],
+        "The camera on the page",
+    )
+    assert picture["name"] == NAME
+    return under
+
+
+@when("I press the left arrow under its picture")
+def press_the_left_arrow(home_assistant: HomeAssistant) -> None:
+    [arrows] = under_the_picture(home_assistant)
+    icons = [arrow["icon"].removeprefix("mdi:arrow-") for arrow in arrows["cards"]]
+    assert icons == ["left", "up", "down", "right"]
+    press = arrows["cards"][0]["tap_action"]
+    assert press["action"] == "perform-action"
+    domain, _, action = press["perform_action"].partition(".")
+    # What the page does on a press.
+    home_assistant.ask(
+        "call_service",
+        domain=domain,
+        service=action,
+        service_data=press["data"],
+        target=press["target"],
+    )
+
+
+@then("the camera is asked to turn left")
+def asked_to_turn_left() -> None:
+    [[move, right, up], stop] = json.loads(ask_camera("camera", "moves"))
+    assert (move, up, stop) == ("ContinuousMove", 0, ["Stop"])
+    assert right < 0
+
+
+@when("I add a camera that cannot turn")
+def add_a_camera_that_cannot_turn(home_assistant: HomeAssistant) -> None:
+    ask_camera("camera", "fixed")
+    add_the_camera(home_assistant)
+
+
+@then("it has no arrows on the Cameras page")
+def has_no_arrows(home_assistant: HomeAssistant) -> None:
+    assert "mdi:arrow" not in json.dumps(under_the_picture(home_assistant))
 
 
 @when('I remove "Front door"')

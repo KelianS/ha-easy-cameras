@@ -22,7 +22,10 @@ PASSWORD = "fixture-pass"
 
 
 def ask_camera(camera: str, what: str) -> str:
-    """Switch a simulated camera "on" or "off", or count its "refusals"."""
+    """Switch a simulated camera "on" or "off", make it "fixed", or read what it kept.
+
+    It keeps the "refusals" of a password and the "moves" it was asked.
+    """
     return requests.get(f"http://{camera}:9999/{what}", timeout=30).text
 
 
