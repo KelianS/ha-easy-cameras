@@ -1,3 +1,6 @@
-pytest==9.2.0
-requests==2.34.2
 pillow==13.0.0
+pytest==9.2.0
+pytest-bdd==9.0.1
+requests==2.34.2
+ruff==0.17.8
+websocket-client==1.9.2

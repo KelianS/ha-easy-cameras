@@ -1,6 +1,5 @@
 # Home Assistant, Frigate and a simulated camera, started from scratch on every run.
-# Run the tests:    docker compose -f bench/compose.yml up --build --exit-code-from tests
-# Look around:      docker compose -f bench/compose.yml up --wait homeassistant frigate
+# The commands are in Taskfile.yml.
 name: easy-cameras-bench
 
 services:
@@ -79,3 +78,22 @@ services:
     environment:
       HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
       FRIGATE_VERSION: ${FRIGATE_VERSION}
+    volumes:
+      - ../specs:/specs:ro
+
+  # The checks that need nothing running: style, and the rules of the repository.
+  checks:
+    build: tests
+    profiles: [checks]
+    network_mode: none
+    working_dir: /repo
+    volumes:
+      - ..:/repo:ro
+    command: sh -c "ruff check . && ruff format --check . && pytest -q checks"
+
+  # Home Assistant's own check of an integration.
+  hassfest:
+    image: ghcr.io/home-assistant/hassfest
+    profiles: [checks]
+    volumes:
+      - ..:/github/workspace:ro

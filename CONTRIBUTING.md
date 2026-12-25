@@ -1,0 +1,17 @@
+# How a change is made
+
+1. **Spec**: the scenarios in [`specs/`](specs/), alone in a draft pull request. The owner approves
+   them, then says go.
+2. **Code**: until they pass. `task check` runs everything.
+3. **Merge**: by the owner, who reads the diff of `specs/` and the color of CI, not the code.
+
+A bug starts with the scenario that shows it. What the user cannot see starts at step 2.
+
+## Rules
+
+- Write the least. No text repeats a test, a report, the code or another text.
+- What matters is a scenario. What a tool can hold is a test in [`checks/`](checks/).
+- A scenario is short, says what the user does and sees, and is never loosened to pass.
+- A pull request says why in one sentence, then only what `specs/` and CI cannot: a screen before
+  and after, a choice to make.
+- Commits read `type(scope): effect`.
