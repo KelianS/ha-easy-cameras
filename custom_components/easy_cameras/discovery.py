@@ -5,6 +5,7 @@ from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from ipaddress import IPv4Network, ip_address
+import re
 import socket
 from urllib.parse import unquote, urlparse
 
@@ -30,6 +31,11 @@ WIDEST_SWEEP = 24
 ANSWER_SECONDS = 5
 ANNOUNCE_SECONDS = 3
 CONNECTIONS_AT_ONCE = 200
+# Not a home network: Docker's and virtual machines' own, tunnels, mobile links.
+NOT_HOME = re.compile(
+    r"docker\w+|br-[0-9a-f]{12}|hassio|virbr\d+|podman\d+"
+    r"|tun\d+|tap\d+|wg\d+|ppp\d+|wwan\d+|zt\w+"
+)
 
 # The one question every ONVIF camera answers without a password.
 ASK_THE_TIME = (
@@ -175,10 +181,14 @@ async def _async_sweep(
 
 async def _async_our_addresses(hass: HomeAssistant) -> dict[str, int]:
     """Return Home Assistant's home addresses, each with the size of its network."""
+    adapters = await network.async_get_adapters(hass)
+    # Home Assistant only ticks the network of its way out: the cameras may be on
+    # another one. A user who ticked the networks themselves is obeyed.
+    chosen = any(adapter["enabled"] != adapter["auto"] for adapter in adapters)
     addresses = {
         ip["address"]: max(ip["network_prefix"], WIDEST_SWEEP)
-        for adapter in await network.async_get_adapters(hass)
-        if adapter["enabled"]
+        for adapter in adapters
+        if adapter["enabled"] or not (chosen or NOT_HOME.fullmatch(adapter["name"]))
         for ip in adapter["ipv4"]
     }
     # Inside a container, only the browser knows the address on the home network.
