@@ -513,6 +513,18 @@ def frigate_looks_for_people() -> None:
     )
 
 
+@then('Frigate records "Front door" when it sees a person, and keeps a photo')
+def frigate_keeps_people() -> None:
+    camera = frigate_cameras()["front_door"]
+    assert camera["detect"]["enabled"]
+    assert "person" in camera["objects"]["track"]
+    record = camera["record"]
+    assert record["enabled"]
+    assert max(record[kind]["retain"]["days"] for kind in ("alerts", "detections")) > 0
+    assert camera["snapshots"]["enabled"]
+    assert camera["snapshots"]["retain"]["default"] > 0
+
+
 @then('Home Assistant shows "Front door" only once')
 def shown_once(home_assistant: HomeAssistant) -> None:
     assert home_assistant.visible_cameras() == [NAME]

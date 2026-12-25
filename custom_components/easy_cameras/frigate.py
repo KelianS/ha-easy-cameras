@@ -70,6 +70,9 @@ async def async_add(
                             ]
                         },
                         "detect": {"enabled": True},
+                        # Only what Frigate sees, for as long as it keeps by itself.
+                        "record": {"enabled": True},
+                        "snapshots": {"enabled": True},
                     }
                 },
             },
