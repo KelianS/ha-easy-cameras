@@ -50,12 +50,18 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 ## Install
 
-Until the Marketplace has it:
+Until the Marketplace has it, from the folder of your Home Assistant configuration:
 
-1. Copy [`custom_components/easy_cameras`](custom_components/easy_cameras) into the
-   `custom_components` folder of your Home Assistant configuration.
-2. Restart Home Assistant.
-3. Go to **Settings > Devices & services > Add integration**, and pick **Easy Cameras**.
+```sh
+rm -rf custom_components/easy_cameras
+curl -L https://github.com/KelianS/ha-easy-cameras/archive/main.tar.gz |
+  tar xz --strip-components=1 ha-easy-cameras-main/custom_components/easy_cameras
+```
+
+Restart Home Assistant, then go to **Settings > Devices & services > Add integration** and pick
+**Easy Cameras**.
+
+To update: the same command and a restart. Your cameras stay.
 
 To remove it: delete your cameras and Easy Cameras on that same page, delete the folder, restart.
 
