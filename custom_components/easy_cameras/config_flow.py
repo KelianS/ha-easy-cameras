@@ -1,6 +1,7 @@
 """Install Easy Cameras, then add cameras, in Home Assistant's own dialogs."""
 
 import asyncio
+from contextlib import suppress
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -93,6 +94,7 @@ class CameraFlow(ConfigSubentryFlow):
     _answers: dict[str, Any]
     _entry: ConfigEntry
     _entry_is_ours = False
+    _closed = False
 
     def __init__(self) -> None:
         """Start with nothing found."""
@@ -118,10 +120,7 @@ class CameraFlow(ConfigSubentryFlow):
         """List what was found, or say that nothing was."""
         if self.hass.config_entries.async_get_entry(self._entry_id) is None:
             return self.async_abort(reason="uninstalled")
-        added = self._added_hosts()
-        self._found = [
-            camera for camera in self._search.result() if camera.host not in added
-        ]
+        self._found = self._search.result()
         if self._found:
             return await self.async_step_pick()
         return self._ask_address("nothing_found")
@@ -139,6 +138,8 @@ class CameraFlow(ConfigSubentryFlow):
                 for camera in self._found
                 if camera.host == user_input[CONF_CAMERA]
             )
+            if self._camera.host in self._added_hosts():
+                return self.async_abort(reason="already_added")
             if self._camera.port:
                 return self._ask_account()
             errors["base"] = "not_supported"
@@ -194,6 +195,9 @@ class CameraFlow(ConfigSubentryFlow):
                 user_input[CONF_USERNAME],
                 user_input[CONF_PASSWORD],
             )
+            if self._closed:
+                await self._async_undo()
+                return self._ask_account()
             if self._entry.entry_id in self._added_entries():
                 return self.async_abort(reason="already_added")
             await onvif.async_check_picture(self.hass, self._entry)
@@ -240,6 +244,11 @@ class CameraFlow(ConfigSubentryFlow):
             )
         except CannotAdd:
             return await self.async_step_frigate_failed()
+        if self._closed:
+            if is_ours:
+                with suppress(CannotAdd):
+                    await frigate.async_remove(self.hass, server, camera)
+            return await self.async_step_frigate_failed()
         return self._finish(camera, is_ours)
 
     async def async_step_frigate_failed(
@@ -273,6 +282,7 @@ class CameraFlow(ConfigSubentryFlow):
     @callback
     def async_remove(self) -> None:
         """Leave nothing behind when the dialog closes before the end."""
+        self._closed = True
         if self._search:
             self._search.cancel()
         self.hass.async_create_task(self._async_undo())

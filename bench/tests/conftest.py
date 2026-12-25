@@ -178,7 +178,6 @@ class Dialog:
 
 def ask_frigate(method: str, path: str, **details: Any) -> Any:
     """Ask Frigate directly."""
-    # Without this header, Frigate answers from a copy that can be 5 seconds old.
     response = requests.request(
         method,
         f"{FRIGATE}/api/{path}",

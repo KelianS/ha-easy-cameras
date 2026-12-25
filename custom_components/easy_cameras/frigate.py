@@ -89,7 +89,7 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
     relays = [
         relay
         for relay in (camera, f"{camera}_light")
-        if relay in config["go2rtc"].get("streams", {})
+        if relay in (config.get("go2rtc", {}).get("streams") or {})
     ]
     # An empty value is how Frigate's API removes something.
     await _async_change(
@@ -146,7 +146,7 @@ def _free_name(config: dict[str, Any], name: str) -> str:
         wanted = f"camera_{wanted}"
     taken = config["cameras"].keys() | (config.get("go2rtc", {}).get("streams") or {})
     free, number = wanted, 2
-    while free in taken:
+    while free in taken or f"{free}_light" in taken:
         free, number = f"{wanted}_{number}", number + 1
     return free
 

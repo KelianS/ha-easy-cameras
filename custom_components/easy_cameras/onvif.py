@@ -27,6 +27,13 @@ async def async_add(
     hass: HomeAssistant, camera: FoundCamera, name: str, username: str, password: str
 ) -> tuple[ConfigEntry, bool]:
     """Add a camera, and return it with whether it is new to Home Assistant."""
+    for entry in hass.config_entries.async_entries(ONVIF):
+        if (entry.data.get("host"), entry.data.get("port")) == (
+            camera.host,
+            camera.port,
+        ):
+            # The ONVIF form would write what was typed over the user's own settings.
+            return entry, False
     known = {
         "auto": False,
         "name": name,
@@ -113,6 +120,8 @@ def camera_entity(hass: HomeAssistant, entry_id: str) -> str | None:
 
 async def async_streams(entry: ConfigEntry) -> list[str]:
     """Return where the camera sends its largest picture, then a light one."""
+    if entry.state is not ConfigEntryState.LOADED or not entry.runtime_data.profiles:
+        raise CannotAdd("cannot_connect")
     device = entry.runtime_data
     by_width = sorted(
         device.profiles, key=lambda profile: profile.video.resolution.width

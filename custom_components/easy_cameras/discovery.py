@@ -2,6 +2,7 @@
 
 import asyncio
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from ipaddress import IPv4Network, ip_address
 import socket
@@ -24,6 +25,8 @@ ONVIF_PORTS = (80, 2020, 8000, 8080, 8899)
 RTSP_PORT = 554
 
 CONNECT_SECONDS = 1
+# As a network prefix: 254 addresses around each of ours, at most.
+WIDEST_SWEEP = 24
 ANSWER_SECONDS = 5
 ANNOUNCE_SECONDS = 3
 CONNECTIONS_AT_ONCE = 200
@@ -124,7 +127,9 @@ def _listen() -> list[FoundCamera]:
         search.stop()
     cameras = []
     for service in services:
-        address = urlparse(service.getXAddrs()[0])
+        if not (addresses := service.getXAddrs()):
+            continue
+        address = urlparse(addresses[0])
         names = [
             unquote(scope.getValue().rpartition("/")[2]).replace("_", " ")
             for scope in service.getScopes()
@@ -146,9 +151,9 @@ async def _async_sweep(
     ours = await _async_our_addresses(hass)
     hosts = {
         str(host)
-        for address in ours
-        for host in IPv4Network(f"{address}/24", strict=False).hosts()
-    } - ours
+        for address, prefix in ours.items()
+        for host in IPv4Network(f"{address}/{prefix}", strict=False).hosts()
+    } - ours.keys()
     turn = asyncio.Semaphore(CONNECTIONS_AT_ONCE // 2)
     done = 0
 
@@ -168,24 +173,26 @@ async def _async_sweep(
     return [camera for camera in await asyncio.gather(*map(ask, hosts)) if camera]
 
 
-async def _async_our_addresses(hass: HomeAssistant) -> set[str]:
-    """Return Home Assistant's addresses: its cameras are their neighbours."""
+async def _async_our_addresses(hass: HomeAssistant) -> dict[str, int]:
+    """Return Home Assistant's home addresses, each with the size of its network."""
     addresses = {
-        ip["address"]
+        ip["address"]: max(ip["network_prefix"], WIDEST_SWEEP)
         for adapter in await network.async_get_adapters(hass)
         if adapter["enabled"]
         for ip in adapter["ipv4"]
     }
     # Inside a container, only the browser knows the address on the home network.
     if request := current_request.get():
-        try:
-            opened_at = ip_address(request.url.host or "")
-        except ValueError:
-            pass
-        else:
-            if opened_at.version == 4 and opened_at.is_private:
-                addresses.add(str(opened_at))
-    return {address for address in addresses if not ip_address(address).is_loopback}
+        with suppress(ValueError):
+            addresses.setdefault(str(ip_address(request.url.host or "")), WIDEST_SWEEP)
+    # Never the neighbours of a public address: they are strangers.
+    return {
+        address: prefix
+        for address, prefix in addresses.items()
+        if (ip := ip_address(address)).version == 4
+        and ip.is_private
+        and not ip.is_loopback
+    }
 
 
 async def _async_knock(host: str, port: int) -> bool | None:
@@ -195,7 +202,7 @@ async def _async_knock(host: str, port: int) -> bool | None:
             _, writer = await asyncio.open_connection(host, port)
     except ConnectionRefusedError:
         return False
-    except OSError, TimeoutError:
+    except OSError, TimeoutError, ValueError:
         return None
     writer.close()
     return True
@@ -240,6 +247,6 @@ async def _async_network_name(hass: HomeAssistant, host: str) -> str | None:
     """Return the name the home router gives to an address, if it does."""
     try:
         name, *_ = await hass.async_add_executor_job(socket.gethostbyaddr, host)
-    except OSError:
+    except OSError, ValueError:
         return None
     return None if name == host else name.partition(".")[0]

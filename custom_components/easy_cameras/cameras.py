@@ -6,7 +6,6 @@ from typing import Any
 
 from homeassistant.config_entries import (
     ConfigEntry,
-    ConfigEntryState,
     ConfigSubentry,
     UnknownEntry,
 )
@@ -48,26 +47,31 @@ def best_picture(hass: HomeAssistant, data: Mapping[str, Any]) -> str | None:
 def label(
     hass: HomeAssistant, data: Mapping[str, Any], name: str, **room: str | None
 ) -> None:
-    """Give our devices the user's name and room, and keep a single picture."""
-    devices, entities = dr.async_get(hass), er.async_get(hass)
-    ours = []
+    """Give a camera we added the user's name and room."""
     if data[CONF_ONVIF_IS_OURS]:
-        ours += [
-            device.id
-            for device in dr.async_entries_for_config_entry(devices, data[CONF_ONVIF])
-        ]
+        devices = dr.async_get(hass)
+        for device in dr.async_entries_for_config_entry(devices, data[CONF_ONVIF]):
+            devices.async_update_device(device.id, name_by_user=name, **room)
         if entity := onvif.camera_entity(hass, data[CONF_ONVIF]):
-            entities.async_update_entity(
-                entity,
-                name=name,
-                hidden_by=er.RegistryEntryHider.INTEGRATION
-                if data[CONF_FRIGATE]
-                else None,
-            )
-    if data[CONF_FRIGATE_IS_OURS] and (entry := frigate.connected(hass)):
-        ours.append(frigate.device_id(hass, entry, data[CONF_FRIGATE]))
-    for device in filter(None, ours):
-        devices.async_update_device(device, name_by_user=name, **room)
+            er.async_get(hass).async_update_entity(entity, name=name)
+    share(hass, data, name, **room)
+
+
+def share(
+    hass: HomeAssistant, data: Mapping[str, Any], name: str, **room: str | None
+) -> None:
+    """Name what Frigate made for a camera, and keep a single picture."""
+    if not data[CONF_FRIGATE]:
+        return
+    entities = er.async_get(hass)
+    entity = onvif.camera_entity(hass, data[CONF_ONVIF])
+    if data[CONF_ONVIF_IS_OURS] and entity and not entities.async_get(entity).hidden:
+        entities.async_update_entity(
+            entity, hidden_by=er.RegistryEntryHider.INTEGRATION
+        )
+    server = frigate.connected(hass) if data[CONF_FRIGATE_IS_OURS] else None
+    if server and (device := frigate.device_id(hass, server, data[CONF_FRIGATE])):
+        dr.async_get(hass).async_update_device(device, name_by_user=name, **room)
 
 
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
@@ -81,7 +85,7 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
                 DOMAIN,
                 f"still_in_frigate_{camera.subentry_id}",
                 is_fixable=False,
-                is_persistent=True,
+                is_persistent=False,
                 severity=IssueSeverity.WARNING,
                 translation_key="still_in_frigate",
                 translation_placeholders={
@@ -105,22 +109,27 @@ async def async_send_to_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="no_frigate"
         )
+    failed = None
     for camera in list(entry.subentries.values()):
         if camera.data[CONF_FRIGATE]:
             continue
         try:
             source = hass.config_entries.async_get_entry(camera.data[CONF_ONVIF])
-            if source is None or source.state is not ConfigEntryState.LOADED:
+            if source is None:
                 raise CannotAdd("cannot_connect")
             name, is_ours = await frigate.async_add(
                 hass, server, camera.title, await onvif.async_streams(source)
             )
         except CannotAdd as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key=f"not_sent_{err.reason}",
-                translation_placeholders={"name": camera.title},
-            ) from err
+            # The other cameras still go.
+            failed = failed or (camera.title, err.reason)
+            continue
         data = camera.data | {CONF_FRIGATE: name, CONF_FRIGATE_IS_OURS: is_ours}
         hass.config_entries.async_update_subentry(entry, camera, data=data)
-        label(hass, data, camera.title)
+        share(hass, data, camera.title)
+    if failed:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=f"not_sent_{failed[1]}",
+            translation_placeholders={"name": failed[0]},
+        )

@@ -185,7 +185,15 @@ def type_the_password_of_the_quiet_camera(home_assistant: HomeAssistant) -> Dial
 
 
 @then("I see its picture")
-def see_its_picture(dialog: Dialog) -> None:
+def see_its_picture(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    texts = home_assistant.ask(
+        "frontend/get_translations",
+        language="en",
+        category="config_subentries",
+        integration=["easy_cameras"],
+    )["resources"]
+    step = f"config_subentries.camera.step.{dialog.screen['step_id']}"
+    assert "![]({picture})" in texts[f"component.easy_cameras.{step}.description"]
     link = dialog.screen["description_placeholders"]["picture"]
     # Without signing in: the dialog shows it as a plain image.
     picture = requests.get(f"{HOME_ASSISTANT}{link}", timeout=30)
@@ -459,6 +467,8 @@ def frigate_has_both() -> None:
     cameras = frigate_cameras()
     assert list(cameras) == ["front_door", "front_door_2"]
     assert address("v380") in cameras["front_door"]["ffmpeg"]["inputs"][0]["path"]
+    relay = ask_frigate("GET", "config")["go2rtc"]["streams"]["front_door_2"]
+    assert address("camera") in str(relay)
 
 
 @then("I am told that Frigate did not take it")
