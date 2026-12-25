@@ -19,13 +19,22 @@ env:
 
 jobs:
   bench:
-    name: Bench
+    name: Bench (Home Assistant ${{ matrix.home-assistant }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # The version of bench/.env, and the oldest one hacs.json accepts.
+        home-assistant: [pinned, "2026.11.1"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Play every scenario
-        run: docker compose up --build --exit-code-from tests
+        run: |
+          [ "$VERSION" = pinned ] || export HOME_ASSISTANT_VERSION="$VERSION"
+          docker compose up --build --exit-code-from tests
+        env:
+          VERSION: ${{ matrix.home-assistant }}
       - name: Show what the containers said
         if: failure()
         run: docker compose logs --tail 200

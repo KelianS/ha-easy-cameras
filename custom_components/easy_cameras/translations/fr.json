@@ -3,7 +3,7 @@
     "add": "Ajouter une caméra",
     "cameras": "Caméras",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
-    "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate](https://docs.frigate.video/frigate/installation).\n2. [Connectez-le à Home Assistant](https://docs.frigate.video/integrations/home-assistant).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
+    "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
     "send_to_frigate": "Envoyer mes caméras à Frigate"
   },
   "config": {

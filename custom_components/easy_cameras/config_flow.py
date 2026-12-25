@@ -110,20 +110,20 @@ class CameraFlow(ConfigSubentryFlow):
             return self.async_show_progress(
                 step_id="user", progress_action="search", progress_task=self._search
             )
+        return self.async_show_progress_done(next_step_id="found")
+
+    async def async_step_found(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """List what was found, or say that nothing was."""
         if self.hass.config_entries.async_get_entry(self._entry_id) is None:
             return self.async_abort(reason="uninstalled")
         added = self._added_hosts()
         self._found = [
             camera for camera in self._search.result() if camera.host not in added
         ]
-        return self.async_show_progress_done(
-            next_step_id="pick" if self._found else "nothing_found"
-        )
-
-    async def async_step_nothing_found(
-        self, user_input: dict[str, Any] | None = None
-    ) -> SubentryFlowResult:
-        """Say so, and ask for the address."""
+        if self._found:
+            return await self.async_step_pick()
         return self._ask_address("nothing_found")
 
     async def async_step_pick(
@@ -190,6 +190,7 @@ class CameraFlow(ConfigSubentryFlow):
             self._entry, self._entry_is_ours = await onvif.async_add(
                 self.hass,
                 self._camera,
+                user_input[CONF_NAME],
                 user_input[CONF_USERNAME],
                 user_input[CONF_PASSWORD],
             )
@@ -265,7 +266,7 @@ class CameraFlow(ConfigSubentryFlow):
             CONF_FRIGATE_IS_OURS: frigate_is_ours,
         }
         name = self._answers[CONF_NAME]
-        cameras.label(self.hass, data, name, self._answers.get(CONF_AREA_ID))
+        cameras.label(self.hass, data, name, area_id=self._answers.get(CONF_AREA_ID))
         self._entry_is_ours = False  # Confirmed: closing the dialog keeps it.
         return self.async_create_entry(title=name, data=data)
 

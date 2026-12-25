@@ -237,7 +237,10 @@ def no_camera_is_added(home_assistant: HomeAssistant) -> None:
 def home_assistant_already_has_it(home_assistant: HomeAssistant) -> None:
     dialog = home_assistant.open("onvif")
     dialog.answer(auto=False)
-    dialog.answer(host=address("camera"), port=2020, **ACCOUNT)
+    # Before 2026.12, this form also asks for a name.
+    known = {"host": address("camera"), "port": 2020, "name": "Tapo"} | ACCOUNT
+    asked = {field["name"] for field in dialog.screen["data_schema"]}
+    dialog.answer(**{field: known[field] for field in asked})
     assert dialog.screen["type"] == "create_entry"
 
 
@@ -455,9 +458,7 @@ def frigate_has_it_once() -> None:
 def frigate_has_both() -> None:
     cameras = frigate_cameras()
     assert list(cameras) == ["front_door", "front_door_2"]
-    assert (
-        address("v380") in cameras["front_door"]["ffmpeg"]["inputs"][0]["path"]
-    )
+    assert address("v380") in cameras["front_door"]["ffmpeg"]["inputs"][0]["path"]
 
 
 @then("I am told that Frigate did not take it")

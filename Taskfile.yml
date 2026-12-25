@@ -10,7 +10,7 @@ tasks:
     cmd: task --list
 
   check:
-    desc: Everything a pull request must pass , in about a minute
+    desc: Everything a pull request must pass, in about 6 minutes
     deps: [lint, hassfest, bench]
 
   lint:

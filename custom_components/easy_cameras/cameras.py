@@ -16,7 +16,6 @@ from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.issue_registry import IssueSeverity, async_create_issue
-from homeassistant.helpers.typing import Undefined
 
 from . import frigate, onvif
 from .const import (
@@ -47,10 +46,7 @@ def best_picture(hass: HomeAssistant, data: Mapping[str, Any]) -> str | None:
 
 
 def label(
-    hass: HomeAssistant,
-    data: Mapping[str, Any],
-    name: str,
-    area: str | Undefined | None = Undefined,
+    hass: HomeAssistant, data: Mapping[str, Any], name: str, **room: str | None
 ) -> None:
     """Give our devices the user's name and room, and keep a single picture."""
     devices, entities = dr.async_get(hass), er.async_get(hass)
@@ -71,7 +67,7 @@ def label(
     if data[CONF_FRIGATE_IS_OURS] and (entry := frigate.connected(hass)):
         ours.append(frigate.device_id(hass, entry, data[CONF_FRIGATE]))
     for device in filter(None, ours):
-        devices.async_update_device(device, name_by_user=name, area_id=area)
+        devices.async_update_device(device, name_by_user=name, **room)
 
 
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:

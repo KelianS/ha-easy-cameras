@@ -21,6 +21,12 @@ from .const import CONF_FRIGATE, DOMAIN
 
 PATH = "easy-cameras"
 
+# Frigate's own guides: nothing to keep up to date here.
+FRIGATE_GUIDES = {
+    "install": "https://docs.frigate.video/frigate/installation",
+    "connect": "https://docs.frigate.video/integrations/home-assistant",
+}
+
 
 class CamerasPage(LovelaceConfig):
     """Made again from the cameras each time it opens, never stored."""
@@ -43,7 +49,12 @@ class CamerasPage(LovelaceConfig):
         cameras = list(self._entry.subentries.values())
         cards = [card for camera in cameras for card in self._cards(camera, texts)]
         if frigate.connected(self.hass) is None:
-            cards.append({"type": "markdown", "content": texts["frigate"]})
+            cards.append(
+                {
+                    "type": "markdown",
+                    "content": texts["frigate"].format(**FRIGATE_GUIDES),
+                }
+            )
         elif not all(camera.data[CONF_FRIGATE] for camera in cameras):
             cards.append(
                 _button(

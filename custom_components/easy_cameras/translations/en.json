@@ -3,7 +3,7 @@
     "add": "Add a camera",
     "cameras": "Cameras",
     "off": "Does not answer. Is it switched on, and on the network?",
-    "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate](https://docs.frigate.video/frigate/installation).\n2. [Connect it to Home Assistant](https://docs.frigate.video/integrations/home-assistant).\n3. Come back here: a button will send your cameras to Frigate.",
+    "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will send your cameras to Frigate.",
     "send_to_frigate": "Send my cameras to Frigate"
   },
   "config": {

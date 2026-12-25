@@ -2,6 +2,7 @@
 
 import asyncio
 from contextlib import suppress
+from typing import Any
 
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigEntryState
@@ -23,10 +24,12 @@ SMALLEST_USEFUL_WIDTH = 640
 
 
 async def async_add(
-    hass: HomeAssistant, camera: FoundCamera, username: str, password: str
+    hass: HomeAssistant, camera: FoundCamera, name: str, username: str, password: str
 ) -> tuple[ConfigEntry, bool]:
     """Add a camera, and return it with whether it is new to Home Assistant."""
-    account = {
+    known = {
+        "auto": False,
+        "name": name,
         "host": camera.host,
         "port": camera.port,
         "username": username,
@@ -35,12 +38,22 @@ async def async_add(
     flows = hass.config_entries.flow
     screen = await flows.async_init(ONVIF, context={"source": SOURCE_USER})
     try:
-        for step, answers in (("user", {"auto": False}), ("configure", account)):
+        for step in ("user", "configure"):
             if (screen["type"], screen.get("step_id")) != (FlowResultType.FORM, step):
                 raise CannotAdd("unexpected")
-            screen = await flows.async_configure(screen["flow_id"], answers)
+            # The form changes from one Home Assistant to the next: answer what it
+            # asks, and stop if it asks something we do not know.
+            asked = {_name(field) for field in screen["data_schema"].schema}
+            if not asked <= known.keys():
+                LOGGER.warning(
+                    "The ONVIF integration asks for %s", asked - known.keys()
+                )
+                raise CannotAdd("unexpected")
+            screen = await flows.async_configure(
+                screen["flow_id"], {field: known[field] for field in asked}
+            )
     except InvalidData as err:
-        LOGGER.warning("The ONVIF integration asks for something new: %s", err)
+        LOGGER.warning("The ONVIF integration refused our answers: %s", err)
         raise CannotAdd("unexpected") from err
     finally:
         with suppress(UnknownFlow):  # It went to its end.
@@ -59,6 +72,13 @@ async def async_add(
         if reason in errors:
             raise CannotAdd(reason)
     raise CannotAdd("cannot_connect")
+
+
+def _name(field: Any) -> str:
+    """Return the name of a form's field, under its markers."""
+    while not isinstance(field, str):
+        field = field.schema
+    return field
 
 
 async def async_check_picture(hass: HomeAssistant, entry: ConfigEntry) -> None:
