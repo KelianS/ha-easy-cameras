@@ -75,15 +75,14 @@ class HomeAssistant:
 
     def wait_for_video(self, live: str, pieces: int) -> list[bytes]:
         """Download the first pieces of a live video."""
-        playlist = urljoin(live, _addresses(requests.get(live, timeout=30).text)[0])
+        playlist = urljoin(live, _addresses(_download(live))[0])
 
         def download() -> list[bytes] | None:
-            addresses = _addresses(requests.get(playlist, timeout=30).text)
+            addresses = _addresses(_download(playlist))
             if len(addresses) < pieces:
                 return None
             return [
-                requests.get(urljoin(playlist, address), timeout=30).content
-                for address in addresses[:pieces]
+                _download(urljoin(playlist, address)) for address in addresses[:pieces]
             ]
 
         return wait_for(download, "The live video")
@@ -106,8 +105,14 @@ class HomeAssistant:
         return response.json()
 
 
-def _addresses(playlist: str) -> list[str]:
-    return re.findall(r"^(?!#)\S+", playlist, flags=re.MULTILINE)
+def _download(address: str) -> bytes:
+    response = requests.get(address, timeout=30)
+    response.raise_for_status()
+    return response.content
+
+
+def _addresses(playlist: bytes) -> list[str]:
+    return re.findall(r"^(?!#)\S+", playlist.decode(), flags=re.MULTILINE)
 
 
 def wait_for[T](find: Callable[[], T | None], what: str, seconds: int = 60) -> T:
