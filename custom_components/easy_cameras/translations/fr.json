@@ -1,0 +1,10 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Easy Cameras",
+        "description": "Installer Easy Cameras ?"
+      }
+    }
+  }
+}

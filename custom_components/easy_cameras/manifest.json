@@ -1,0 +1,12 @@
+{
+  "domain": "easy_cameras",
+  "name": "Easy Cameras",
+  "codeowners": ["@KelianS"],
+  "config_flow": true,
+  "documentation": "https://github.com/KelianS/ha-easy-cameras",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/KelianS/ha-easy-cameras/issues",
+  "single_config_entry": true,
+  "version": "0.0.1"
+}
