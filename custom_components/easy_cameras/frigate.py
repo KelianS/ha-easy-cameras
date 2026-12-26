@@ -4,6 +4,7 @@ from contextlib import suppress
 import logging
 import re
 from typing import Any
+from urllib.parse import quote
 
 from aiohttp import ClientTimeout
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
@@ -171,6 +172,26 @@ def camera_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str |
     return er.async_get(hass).async_get_entity_id(
         "camera", FRIGATE, f"{entry.entry_id}:camera:{camera}"
     )
+
+
+def person_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
+    """Return Frigate's picture of the last person a camera saw."""
+    return er.async_get(hass).async_get_entity_id(
+        "image", FRIGATE, f"{entry.entry_id}:image_best_snapshot:{camera}_person"
+    )
+
+
+def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
+    """Return where Home Assistant lists the clips Frigate keeps of a camera."""
+    try:
+        server = hass.data[FRIGATE][entry.entry_id]["config"]["mqtt"]["client_id"]
+    except KeyError, TypeError:
+        return None
+    # Frigate's integration reads there a name, two dates, then the camera.
+    media = (
+        f"media-source://{FRIGATE}/{server}/event-search/clips/.{camera}///{camera}//"
+    )
+    return "/media-browser/browser/" + quote(f"video,{media}", safe="")
 
 
 def device_id(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:

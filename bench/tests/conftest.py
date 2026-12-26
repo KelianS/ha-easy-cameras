@@ -10,6 +10,7 @@ import time
 from typing import Any
 from urllib.parse import urljoin
 
+from paho.mqtt import publish
 import pytest
 import requests
 import websocket
@@ -18,6 +19,7 @@ HOME_ASSISTANT = "http://homeassistant:8123"
 FRIGATE = "http://frigate:5000"
 CLIENT_ID = f"{HOME_ASSISTANT}/"
 CAMERAS = ("camera", "v380", "blind")
+PERSON = "frigate/front_door/person/snapshot"
 PASSWORD = "fixture-pass"
 
 
@@ -197,6 +199,11 @@ def frigate_cameras() -> dict[str, Any]:
     return ask_frigate("GET", "config")["cameras"]
 
 
+def announce(topic: str, what: bytes = b"") -> None:
+    """Say what Frigate says, to who listens and who comes later; or take it back."""
+    publish.single(topic, what, retain=True, hostname="mosquitto")
+
+
 class FrigateLine:
     """The line between Home Assistant and Frigate, that a scenario can cut."""
 
@@ -314,6 +321,7 @@ def _nothing_left_behind(
     # A stream's address holds the password: Home Assistant must never log it.
     assert PASSWORD not in json.dumps(home_assistant.ask("system_log/list"))
     frigate_line.is_cut = False
+    announce(PERSON)
     frigate = ask_frigate("GET", "config")
     for camera in frigate["cameras"]:
         ask_frigate("DELETE", f"cameras/{camera}")

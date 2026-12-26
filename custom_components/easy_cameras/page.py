@@ -9,7 +9,7 @@ from homeassistant.components.frontend import (
 from homeassistant.components.lovelace import LOVELACE_DATA
 from homeassistant.components.lovelace.dashboard import LovelaceConfig
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_ON
+from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.json import cached_json_fragment, json_fragment
@@ -117,8 +117,9 @@ class CamerasPage(LovelaceConfig):
         answers = er.async_get(self.hass).async_get_entity_id(
             "binary_sensor", DOMAIN, camera.subentry_id
         )
+        kept = self._kept(camera, texts)
         if answers is None:
-            return shown if picture["entity"] else []
+            return [*shown, *kept] if picture["entity"] else []
         is_on = {"condition": "state", "entity": answers}
         off = {
             "type": "markdown",
@@ -140,6 +141,7 @@ class CamerasPage(LovelaceConfig):
                 "conditions": [is_on | {"state_not": STATE_ON}],
                 "card": off,
             },
+            *kept,
         ]
 
     def _arrows(self, camera: ConfigSubentry) -> list[dict]:
@@ -191,6 +193,53 @@ class CamerasPage(LovelaceConfig):
                 "grid_options": {"columns": 12},
             }
         ]
+
+    def _kept(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
+        """Show what Frigate keeps of a camera, even when the camera is off."""
+        server = frigate.connected(self.hass)
+        name = camera.data[CONF_FRIGATE]
+        if not name or server is None:
+            return []
+        kept = []
+        if person := frigate.person_entity(self.hass, server, name):
+            seen = {
+                "condition": "state",
+                "entity": person,
+                "state_not": [STATE_UNKNOWN, STATE_UNAVAILABLE],
+            }
+            kept += [
+                {"type": "conditional", "conditions": [seen], "card": card}
+                for card in (
+                    {
+                        "type": "picture-entity",
+                        "entity": person,
+                        "show_name": False,
+                        "show_state": False,
+                        "aspect_ratio": "16:9",
+                        # Frigate cuts the picture around the person: it is narrow.
+                        "fit_mode": "contain",
+                        "grid_options": {"columns": 12},
+                    },
+                    {
+                        "type": "tile",
+                        "entity": person,
+                        "name": texts["last_person"],
+                        "icon": "mdi:walk",
+                        # Frigate's integration gives its own time without a time zone.
+                        "state_content": "last_changed",
+                        "grid_options": {"columns": 12},
+                    },
+                )
+            ]
+        if clips := frigate.clips(self.hass, server, name):
+            kept.append(
+                _button(
+                    texts["clips"],
+                    "mdi:filmstrip",
+                    {"action": "navigate", "navigation_path": clips},
+                )
+            )
+        return kept
 
     @override
     async def async_json(self, force: bool) -> json_fragment:

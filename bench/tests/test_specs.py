@@ -1,17 +1,22 @@
 """Play the scenarios of specs/. A step checks all that its sentence says."""
 
+from datetime import datetime
 import io
 import json
+import random
 import socket
 import time
 from typing import Any
+from urllib.parse import unquote
 
 from conftest import (
     HOME_ASSISTANT,
     PASSWORD,
+    PERSON,
     Dialog,
     FrigateLine,
     HomeAssistant,
+    announce,
     ask_camera,
     ask_frigate,
     frigate_cameras,
@@ -275,9 +280,10 @@ def blocks(home_assistant: HomeAssistant) -> list[list[dict[str, Any]]]:
 
     def is_shown(card: dict[str, Any]) -> bool:
         [condition] = card["conditions"]
-        state = states.get(condition["entity"])
-        return state == condition.get("state") or state != condition.get(
-            "state_not", state
+        state = states.get(condition["entity"], "unavailable")
+        hidden = condition.get("state_not", [state])
+        return state == condition.get("state") or state not in (
+            [hidden] if isinstance(hidden, str) else hidden
         )
 
     return [
@@ -473,6 +479,79 @@ def switch_recording_on(home_assistant: HomeAssistant) -> None:
 @then("the Cameras page shows that its recording is off")
 def shows_that_recording_is_off(home_assistant: HomeAssistant) -> None:
     wait_for(lambda: recording(home_assistant)["state"] == "off", "The switch off")
+
+
+def last_person(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return the cards that show a person under the picture."""
+    return [
+        card
+        for card in under_the_picture(home_assistant)
+        if card.get("entity", "").startswith("image.")
+    ]
+
+
+@when("Frigate sees a person in front of it", target_fixture="person")
+def frigate_sees_a_person(home_assistant: HomeAssistant) -> tuple[bytes, float]:
+    # What Frigate keeps is on the page, and nobody yet.
+    clips(home_assistant)
+    assert last_person(home_assistant) == []
+    # Cut around the person, at the height Frigate announces.
+    photo = io.BytesIO()
+    Image.new("RGB", (120, 270), tuple(random.randbytes(3))).save(photo, "JPEG")
+    seen = time.time()
+    announce(PERSON, photo.getvalue())
+    return photo.getvalue(), seen
+
+
+@then("the Cameras page shows that person, and how long ago")
+def shows_that_person(
+    home_assistant: HomeAssistant, person: tuple[bytes, float]
+) -> None:
+    photo, seen = person
+    picture, age = wait_for(lambda: last_person(home_assistant), "The person")
+    assert picture["type"] == "picture-entity"
+    assert home_assistant.get(f"image_proxy/{picture['entity']}").content == photo
+    assert age == age | {
+        "type": "tile",
+        "entity": picture["entity"],
+        "name": "Last person",
+        "state_content": "last_changed",
+    }
+    shown = home_assistant.get(f"states/{age['entity']}").json()
+    changed = datetime.fromisoformat(shown["last_changed"]).timestamp()
+    assert seen <= changed <= time.time()
+
+
+def clips(home_assistant: HomeAssistant) -> dict[str, Any]:
+    """Return what a press on the button under the picture does."""
+    [button] = wait_for(
+        lambda: [
+            card
+            for card in under_the_picture(home_assistant)
+            if card["type"] == "button"
+        ],
+        "The button under the picture",
+    )
+    assert button["name"] == "Clips"
+    return button["tap_action"]
+
+
+@then('the clips of "Front door" are one press away')
+def clips_are_one_press_away(home_assistant: HomeAssistant) -> None:
+    press = clips(home_assistant)
+    assert press["action"] == "navigate"
+    browser, _, media = press["navigation_path"].rpartition("/")
+    assert browser == "/media-browser/browser"
+    kind, _, where = unquote(media).partition(",")
+    [camera] = [
+        name
+        for name, known in frigate_cameras().items()
+        if known["friendly_name"] == NAME
+    ]
+    assert where.split("/")[-3] == camera
+    # What the media browser asks when it opens there.
+    found = home_assistant.ask("media_source/browse_media", media_content_id=where)
+    assert (found["media_content_type"], found["children_media_class"]) == (kind, kind)
 
 
 @when('I remove "Front door"')
