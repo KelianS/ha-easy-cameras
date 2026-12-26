@@ -10,6 +10,7 @@ from typing import Any
 from urllib.parse import unquote
 
 from conftest import (
+    FRIGATE_SETTLES,
     HOME_ASSISTANT,
     PASSWORD,
     PERSON,
@@ -32,8 +33,7 @@ NAME = "Front door"
 # What the recorded camera announces for its two video streams.
 LARGE, LIGHT = (1280, 720), (640, 360)
 
-# Frigate 0.18 stops looking at every camera when one comes and goes within a second.
-FRIGATE_SETTLES = 3
+PHOTO_COMES_AFTER = 2
 
 scenarios("/specs")
 
@@ -308,12 +308,19 @@ def pictures(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
 
 
 @then('"Front door" is on the Cameras page')
-@then("the Cameras page still shows its picture")
-def on_the_page(home_assistant: HomeAssistant) -> None:
+def on_the_page(home_assistant: HomeAssistant) -> bytes:
     [card] = wait_for(lambda: pictures(home_assistant), "The camera on the page")
     assert card["name"] == NAME
     picture = home_assistant.get(f"camera_proxy/{card['entity']}").content
     assert Image.open(io.BytesIO(picture)).size in (LARGE, LIGHT)
+    return picture
+
+
+@then("the Cameras page still shows its picture")
+def still_shows_its_picture(home_assistant: HomeAssistant) -> None:
+    first = on_the_page(home_assistant)
+    # Not the last one Frigate took: the picture moves on.
+    wait_for(lambda: on_the_page(home_assistant) != first, "The picture moving on")
 
 
 @then("the Cameras page is empty")
@@ -439,18 +446,16 @@ def recording(home_assistant: HomeAssistant) -> dict[str, Any]:
     """Return the switch under the picture, that one press turns on or off."""
     [switch] = wait_for(
         lambda: [
-            card["entity"]
+            card
             for card in under_the_picture(home_assistant)
-            if card["type"] == "tile" and {"type": "toggle"} in card["features"]
+            if card["type"] == "tile" and {"type": "toggle"} in card.get("features", [])
         ],
         "The switch under the picture",
     )
-    [shown] = [
-        state
-        for state in home_assistant.cameras(all_kinds=True)
-        if state["entity_id"] == switch
-    ]
-    assert shown["attributes"]["friendly_name"] == "Recording"
+    assert switch["name"] == "Recording"
+    shown = home_assistant.get(f"states/{switch['entity']}").json()
+    # Away from the page, its name tells it from another camera's.
+    assert shown["attributes"]["friendly_name"] == f"{NAME} Recording"
     return shown
 
 
@@ -482,12 +487,18 @@ def shows_that_recording_is_off(home_assistant: HomeAssistant) -> None:
 
 
 def last_person(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
-    """Return the cards that show a person under the picture."""
+    """Return the cards that show a person under the picture: who, then when."""
     return [
         card
         for card in under_the_picture(home_assistant)
         if card.get("entity", "").startswith("image.")
+        or card.get("name") == "Last person"
     ]
+
+
+def people_seen() -> list[dict[str, Any]]:
+    """Return the people Frigate says it saw in front of the camera, the last first."""
+    return ask_frigate("GET", "events", params={"labels": "person"})
 
 
 @when("Frigate sees a person in front of it", target_fixture="person")
@@ -495,10 +506,19 @@ def frigate_sees_a_person(home_assistant: HomeAssistant) -> tuple[bytes, float]:
     # What Frigate keeps is on the page, and nobody yet.
     clips(home_assistant)
     assert last_person(home_assistant) == []
-    # Cut around the person, at the height Frigate announces.
+    # No person walks by a test pattern: Frigate is told that it saw one.
+    seen = time.time()
+    ask_frigate(
+        "POST",
+        "events/front_door/person/create",
+        json={"duration": 1, "pre_capture": 0},
+    )
+    wait_for(people_seen, "The person in Frigate")
+    # Its photo comes later, and again each time Home Assistant asks for it:
+    # cut around the person, at the height Frigate announces.
     photo = io.BytesIO()
     Image.new("RGB", (120, 270), tuple(random.randbytes(3))).save(photo, "JPEG")
-    seen = time.time()
+    time.sleep(PHOTO_COMES_AFTER)
     announce(PERSON, photo.getvalue())
     return photo.getvalue(), seen
 
@@ -508,18 +528,20 @@ def shows_that_person(
     home_assistant: HomeAssistant, person: tuple[bytes, float]
 ) -> None:
     photo, seen = person
-    picture, age = wait_for(lambda: last_person(home_assistant), "The person")
+    picture, age = wait_for(
+        lambda: len(shown := last_person(home_assistant)) == 2 and shown, "The person"
+    )
     assert picture["type"] == "picture-entity"
     assert home_assistant.get(f"image_proxy/{picture['entity']}").content == photo
-    assert age == age | {
-        "type": "tile",
-        "entity": picture["entity"],
-        "name": "Last person",
-        "state_content": "last_changed",
-    }
+    # A tile shows how long ago such a time was.
+    assert (age["type"], age.get("state_content", "state")) == ("tile", "state")
     shown = home_assistant.get(f"states/{age['entity']}").json()
-    changed = datetime.fromisoformat(shown["last_changed"]).timestamp()
-    assert seen <= changed <= time.time()
+    assert shown["attributes"]["device_class"] == "timestamp"
+    when = datetime.fromisoformat(shown["state"]).timestamp()
+    # When Frigate saw the person, to the second: not when its photo came.
+    since = people_seen()[0]["start_time"]
+    assert seen <= since < seen + PHOTO_COMES_AFTER
+    assert 0 <= since - when < 1
 
 
 def clips(home_assistant: HomeAssistant) -> dict[str, Any]:
@@ -612,6 +634,7 @@ def remove_it(home_assistant: HomeAssistant) -> None:
         "config_entries/subentries/list", entry_id=entry["entry_id"]
     )
     assert camera["title"] == NAME
+    time.sleep(FRIGATE_SETTLES)
     home_assistant.ask(
         "config_entries/subentries/delete",
         entry_id=entry["entry_id"],
@@ -737,6 +760,8 @@ def frigate_keeps_people(photo: str | None) -> None:
     record = camera["record"]
     assert record["enabled"]
     assert max(record[kind]["retain"]["days"] for kind in ("alerts", "detections")) > 0
+    # Only then: nothing of the rest of the day is kept.
+    assert (record["continuous"]["days"], record["motion"]["days"]) == (0, 0)
     if photo:
         assert camera["snapshots"]["enabled"]
         assert camera["snapshots"]["retain"]["default"] > 0

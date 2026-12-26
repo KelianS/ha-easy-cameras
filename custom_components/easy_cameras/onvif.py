@@ -126,12 +126,14 @@ def can_turn(hass: HomeAssistant, entry_id: str) -> bool:
         return False
     token = er.async_get(hass).async_get(camera).unique_id.rpartition("#")[2]
     # The ONVIF integration's own memory, which may change: then, no arrows.
-    with suppress(AttributeError, TypeError):
+    try:
         return any(
             profile.token == token and bool(profile.ptz and profile.ptz.continuous)
             for profile in entry.runtime_data.profiles
         )
-    return False
+    except AttributeError, TypeError:
+        LOGGER.warning("The ONVIF integration no longer says which cameras can turn")
+        return False
 
 
 async def async_streams(entry: ConfigEntry) -> list[str]:

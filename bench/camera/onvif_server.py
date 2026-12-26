@@ -5,9 +5,8 @@ Usage: python onvif_server.py <folder of recorded exchanges> [--quiet]
 With --quiet, the camera does not announce itself on the network.
 
 The recordings hold neutral values in place of the private ones: the account and
-the address below are the only ones they know. On port 9999, the bench switches
-the camera off and on, bolts it in place, and reads the passwords it refused and
-the moves it was asked.
+the address below are the only ones they know. On port 9999, the bench has a hand
+on the camera: see Control.
 """
 
 import base64

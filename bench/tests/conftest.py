@@ -22,12 +22,12 @@ CAMERAS = ("camera", "v380", "blind")
 PERSON = "frigate/front_door/person/snapshot"
 PASSWORD = "fixture-pass"
 
+# Frigate 0.18 stops looking at every camera when one comes and goes within a second.
+FRIGATE_SETTLES = 3
+
 
 def ask_camera(camera: str, what: str) -> str:
-    """Switch a simulated camera "on" or "off", make it "fixed", or read what it kept.
-
-    It keeps the "refusals" of a password and the "moves" it was asked.
-    """
+    """Put the bench's hand on a simulated camera, as its Control lets it."""
     return requests.get(f"http://{camera}:9999/{what}", timeout=30).text
 
 
@@ -322,7 +322,11 @@ def _nothing_left_behind(
     assert PASSWORD not in json.dumps(home_assistant.ask("system_log/list"))
     frigate_line.is_cut = False
     announce(PERSON)
+    for seen in ask_frigate("GET", "events"):
+        ask_frigate("DELETE", f"events/{seen['id']}")
     frigate = ask_frigate("GET", "config")
+    if frigate["cameras"]:
+        time.sleep(FRIGATE_SETTLES)
     for camera in frigate["cameras"]:
         ask_frigate("DELETE", f"cameras/{camera}")
     if relays := frigate["go2rtc"].get("streams"):

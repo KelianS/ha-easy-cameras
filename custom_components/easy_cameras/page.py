@@ -113,7 +113,7 @@ class CamerasPage(LovelaceConfig):
             "aspect_ratio": "16:9",
             "grid_options": {"columns": 12},
         }
-        shown = [picture, *self._arrows(camera), *self._recording(camera)]
+        shown = [picture, *self._arrows(camera), *self._recording(camera, texts)]
         answers = er.async_get(self.hass).async_get_entity_id(
             "binary_sensor", DOMAIN, camera.subentry_id
         )
@@ -176,17 +176,18 @@ class CamerasPage(LovelaceConfig):
             }
         ]
 
-    def _recording(self, camera: ConfigSubentry) -> list[dict]:
+    def _recording(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
         """Let the user stop Frigate's recording of a camera, and start it again."""
         switch = er.async_get(self.hass).async_get_entity_id(
             "switch", DOMAIN, camera.subentry_id
         )
-        if not camera.data[CONF_FRIGATE] or switch is None:
+        if switch is None:
             return []
         return [
             {
                 "type": "tile",
                 "entity": switch,
+                "name": texts["recording"],
                 "icon": "mdi:record-rec",
                 "features": [{"type": "toggle"}],
                 "features_position": "inline",
@@ -202,35 +203,29 @@ class CamerasPage(LovelaceConfig):
             return []
         kept = []
         if person := frigate.person_entity(self.hass, server, name):
-            seen = {
-                "condition": "state",
-                "entity": person,
-                "state_not": [STATE_UNKNOWN, STATE_UNAVAILABLE],
-            }
-            kept += [
-                {"type": "conditional", "conditions": [seen], "card": card}
-                for card in (
+            kept.append(
+                _once_known(
+                    person,
                     {
                         "type": "picture-entity",
-                        "entity": person,
                         "show_name": False,
                         "show_state": False,
                         "aspect_ratio": "16:9",
                         # Frigate cuts the picture around the person: it is narrow.
                         "fit_mode": "contain",
-                        "grid_options": {"columns": 12},
-                    },
-                    {
-                        "type": "tile",
-                        "entity": person,
-                        "name": texts["last_person"],
-                        "icon": "mdi:walk",
-                        # Frigate's integration gives its own time without a time zone.
-                        "state_content": "last_changed",
-                        "grid_options": {"columns": 12},
                     },
                 )
-            ]
+            )
+        # Frigate's integration dates that picture from when it last received it.
+        if seen := er.async_get(self.hass).async_get_entity_id(
+            "sensor", DOMAIN, camera.subentry_id
+        ):
+            kept.append(
+                _once_known(
+                    seen,
+                    {"type": "tile", "name": texts["last_person"], "icon": "mdi:walk"},
+                )
+            )
         if clips := frigate.clips(self.hass, server, name):
             kept.append(
                 _button(
@@ -281,6 +276,21 @@ def async_hide(hass: HomeAssistant) -> None:
     """Take the page out of the menu."""
     hass.data[LOVELACE_DATA].dashboards.pop(PATH, None)
     async_remove_panel(hass, PATH, warn_if_unknown=False)
+
+
+def _once_known(entity: str, card: dict[str, Any]) -> dict[str, Any]:
+    """Show a card of an entity only while that entity has something to show."""
+    return {
+        "type": "conditional",
+        "conditions": [
+            {
+                "condition": "state",
+                "entity": entity,
+                "state_not": [STATE_UNKNOWN, STATE_UNAVAILABLE],
+            }
+        ],
+        "card": card | {"entity": entity, "grid_options": {"columns": 12}},
+    }
 
 
 def _button(name: str, icon: str, action: dict[str, str]) -> dict[str, Any]:

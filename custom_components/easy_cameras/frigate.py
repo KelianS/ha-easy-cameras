@@ -1,18 +1,27 @@
 """Give a camera to Frigate, through the integration that already knows it."""
 
+from collections.abc import Callable
 from contextlib import suppress
+from datetime import datetime
 import logging
 import re
 from typing import Any
 from urllib.parse import quote
 
 from aiohttp import ClientTimeout
-from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.config_entries import (
+    SIGNAL_CONFIG_ENTRY_CHANGED,
+    ConfigEntry,
+    ConfigEntryChange,
+    ConfigEntryState,
+)
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import slugify
+from homeassistant.util.dt import utc_from_timestamp
 from yarl import URL
 
 from .const import LOGGER, CannotAdd
@@ -36,6 +45,25 @@ def connected(hass: HomeAssistant) -> ConfigEntry | None:
         ),
         None,
     )
+
+
+def running(hass: HomeAssistant) -> ConfigEntry:
+    """Return the Frigate that Home Assistant uses, which must be there."""
+    if (entry := connected(hass)) is None:
+        raise CannotAdd("frigate")
+    return entry
+
+
+@callback
+def async_when_started(hass: HomeAssistant, tell: Callable[[], None]) -> CALLBACK_TYPE:
+    """Tell each time Frigate's integration has started: it answers from then on."""
+
+    @callback
+    def changed(change: ConfigEntryChange, entry: ConfigEntry) -> None:
+        if entry.domain == FRIGATE and entry.state is ConfigEntryState.LOADED:
+            tell()
+
+    return async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed)
 
 
 async def async_add(
@@ -83,9 +111,10 @@ async def async_add(
     except CannotAdd:
         await _async_forget_relays(hass, entry, relays)
         raise
-    # Said once more, or Frigate's own switches show a camera that records as off.
+    # Said once more: Frigate remembers what a camera of that name was last asked,
+    # and its own switches show a camera that records as off.
     with suppress(CannotAdd):
-        for kept in ("recordings", "snapshots"):
+        for kept in ("enabled", "recordings", "snapshots"):
             await _async_set(hass, entry, camera, kept, on=True)
     await hass.config_entries.async_reload(entry.entry_id)
     return camera, True
@@ -125,40 +154,44 @@ async def async_watches(
     return found["enabled"], found["enabled"] and found["record"]["enabled"]
 
 
-async def async_record(
-    hass: HomeAssistant, entry: ConfigEntry, camera: str, on: bool
+async def async_keep(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str
 ) -> int | None:
-    """Make Frigate look at a camera and record it, or leave it alone.
+    """Write that Frigate keeps what a camera sees: our first version did not.
 
     Return when Frigate started, if it must start again to keep photos and clips.
     """
-    if not on:
-        # With its recording alone off, Frigate goes on keeping photos of people.
-        await _async_set(hass, entry, camera, "enabled", on=False)
-        if (await async_watches(hass, entry, camera))[0]:
-            raise CannotAdd("frigate")
-        return None
     config = await _async_ask(hass, entry, "get", "config")
     if (found := config["cameras"].get(camera)) is None:
         raise CannotAdd("frigate")
-    started = None
-    # Our first version wrote neither, and Frigate refuses to record without.
-    if not found["record"]["enabled_in_config"]:
-        started = await async_started(hass, entry)
-        for kept in ("record", "snapshots"):
-            await _async_change(
-                hass,
-                entry,
-                f"config/cameras/{camera}/{kept}",
-                {"cameras": {camera: {kept: {"enabled": True}}}},
-            )
-        await _async_set(hass, entry, camera, "snapshots", on=True)
-    for asked in ("recordings", "enabled"):
-        await _async_set(hass, entry, camera, asked, on=True)
-    # Frigate answers that all went well even when it refused.
-    if not (await async_watches(hass, entry, camera))[1]:
-        raise CannotAdd("frigate")
+    # Frigate refuses to record without.
+    if found["record"]["enabled_in_config"]:
+        return None
+    started = await async_started(hass, entry)
+    # The recording last: if anything fails before, the next press starts again.
+    for kept in ("snapshots", "record"):
+        await _async_write(
+            hass,
+            entry,
+            f"config/cameras/{camera}/{kept}",
+            {"cameras": {camera: {kept: {"enabled": True}}}},
+        )
+        if kept == "snapshots":
+            await _async_set(hass, entry, camera, kept, on=True)
     return started
+
+
+async def async_record(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str, on: bool
+) -> None:
+    """Make Frigate look at a camera and record it, or leave it alone."""
+    # With its recording alone off, Frigate goes on keeping photos of people.
+    for asked in ("recordings", "enabled") if on else ("enabled",):
+        await _async_set(hass, entry, camera, asked, on=on)
+    # Frigate answers that all went well even when it refused.
+    watched, recorded = await async_watches(hass, entry, camera)
+    if (recorded if on else watched) is not on:
+        raise CannotAdd("frigate")
 
 
 async def async_started(hass: HomeAssistant, entry: ConfigEntry) -> int:
@@ -167,39 +200,71 @@ async def async_started(hass: HomeAssistant, entry: ConfigEntry) -> int:
     return service["last_updated"] - service["uptime"]
 
 
+async def async_last_person(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str
+) -> datetime | None:
+    """Return when Frigate last saw a person come in front of a camera."""
+    seen = await _async_ask(
+        hass,
+        entry,
+        "get",
+        "events",
+        quietly=True,
+        cameras=camera,
+        labels="person",
+        limit="1",
+    )
+    return utc_from_timestamp(seen[0]["start_time"]) if seen else None
+
+
 def camera_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return Frigate's picture of a camera."""
-    return er.async_get(hass).async_get_entity_id(
-        "camera", FRIGATE, f"{entry.entry_id}:camera:{camera}"
-    )
+    return _entity(hass, "camera", f"{entry.entry_id}:camera:{camera}")
 
 
 def person_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return Frigate's picture of the last person a camera saw."""
-    return er.async_get(hass).async_get_entity_id(
-        "image", FRIGATE, f"{entry.entry_id}:image_best_snapshot:{camera}_person"
+    return _entity(
+        hass, "image", f"{entry.entry_id}:image_best_snapshot:{camera}_person"
     )
 
 
 def person_sensor(hass: HomeAssistant, picture: str) -> str | None:
-    """Return what says that a camera sees a person, from Frigate's picture of it."""
-    known = er.async_get(hass)
-    seen = known.async_get(picture)
+    """Return what says that a camera sees a person, from Frigate's picture of it.
+
+    Fail for a picture of Frigate's with nothing that says so.
+    """
+    seen = er.async_get(hass).async_get(picture)
     if seen is None or (seen.platform, seen.domain) != (FRIGATE, "camera"):
         return None
     camera = seen.unique_id.rpartition(":")[2]
-    return known.async_get_entity_id(
+    sensor = _entity(
+        hass,
         "binary_sensor",
-        FRIGATE,
         f"{seen.config_entry_id}:occupancy_sensor:{camera}_person",
     )
+    if sensor is None:
+        raise LookupError(picture)
+    return sensor
+
+
+def _entity(hass: HomeAssistant, kind: str, name: str) -> str | None:
+    """Find what Frigate's integration made, by the name it gives it for good."""
+    found = er.async_get(hass).async_get_entity_id(kind, FRIGATE, name)
+    if found is None:
+        # Not made yet, not for this camera, or named another way from now on.
+        LOGGER.debug("Frigate's integration has no %s called %s", kind, name)
+    return found
 
 
 def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return where Home Assistant lists the clips Frigate keeps of a camera."""
+    if entry.state is not ConfigEntryState.LOADED:
+        return None
     try:
         server = hass.data[FRIGATE][entry.entry_id]["config"]["mqtt"]["client_id"]
     except KeyError, TypeError:
+        LOGGER.warning("Frigate's integration no longer says where its clips are")
         return None
     # Frigate's integration reads there a name, two dates, then the camera.
     media = (
@@ -250,6 +315,15 @@ def _free_name(config: dict[str, Any], name: str) -> str:
 async def _async_change(
     hass: HomeAssistant, entry: ConfigEntry, topic: str, changes: dict[str, Any]
 ) -> None:
+    """Change Frigate's configuration, before its integration reads it again."""
+    await _async_write(hass, entry, topic, changes)
+    # Renew that copy.
+    await _async_ask(hass, entry, "get", "config")
+
+
+async def _async_write(
+    hass: HomeAssistant, entry: ConfigEntry, topic: str, changes: dict[str, Any]
+) -> None:
     """Change Frigate's configuration, without a restart."""
     await _async_ask(
         hass,
@@ -258,8 +332,6 @@ async def _async_change(
         "config/set",
         body={"requires_restart": 0, "update_topic": topic, "config_data": changes},
     )
-    # Renew that copy: Frigate's integration is about to read it.
-    await _async_ask(hass, entry, "get", "config")
 
 
 async def _async_set(
