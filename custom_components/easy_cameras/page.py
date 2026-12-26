@@ -202,6 +202,17 @@ class CamerasPage(LovelaceConfig):
         if not name or server is None:
             return []
         kept = []
+        # Above the photo it captions, which Frigate's integration dates from when
+        # it last received it.
+        if seen := er.async_get(self.hass).async_get_entity_id(
+            "sensor", DOMAIN, camera.subentry_id
+        ):
+            kept.append(
+                _once_known(
+                    seen,
+                    {"type": "tile", "name": texts["last_person"], "icon": "mdi:walk"},
+                )
+            )
         if person := frigate.person_entity(self.hass, server, name):
             kept.append(
                 _once_known(
@@ -214,16 +225,6 @@ class CamerasPage(LovelaceConfig):
                         # Frigate cuts the picture around the person: it is narrow.
                         "fit_mode": "contain",
                     },
-                )
-            )
-        # Frigate's integration dates that picture from when it last received it.
-        if seen := er.async_get(self.hass).async_get_entity_id(
-            "sensor", DOMAIN, camera.subentry_id
-        ):
-            kept.append(
-                _once_known(
-                    seen,
-                    {"type": "tile", "name": texts["last_person"], "icon": "mdi:walk"},
                 )
             )
         if clips := frigate.clips(self.hass, server, name):

@@ -82,6 +82,12 @@ class HomeAssistant:
 
     def ask(self, question: str, **details: Any) -> Any:
         """Ask what the pages ask."""
+        answer = self.answer(question, **details)
+        assert answer["success"], answer
+        return answer["result"]
+
+    def answer(self, question: str, **details: Any) -> dict[str, Any]:
+        """Ask what the pages ask, and return the answer even when it is a refusal."""
         link = websocket.create_connection(
             f"{HOME_ASSISTANT.replace('http', 'ws')}/api/websocket", timeout=60
         )
@@ -90,11 +96,22 @@ class HomeAssistant:
             link.send(json.dumps({"type": "auth", "access_token": self._access_token}))
             link.recv()
             link.send(json.dumps({"id": 1, "type": question, **details}))
-            answer = json.loads(link.recv())
+            return json.loads(link.recv())
         finally:
             link.close()
-        assert answer["success"], answer
-        return answer["result"]
+
+    def texts(self, category: str, language: str = "en") -> dict[str, str]:
+        """Return what Easy Cameras says in a language, by where it says it."""
+        said = self.ask(
+            "frontend/get_translations",
+            language=language,
+            category=category,
+            integration=["easy_cameras"],
+        )["resources"]
+        return {
+            place.removeprefix(f"component.easy_cameras.{category}."): text
+            for place, text in said.items()
+        }
 
     def open_live_video(self, camera: str) -> str:
         """Open the live video, and return its address."""

@@ -2,7 +2,7 @@
   "common": {
     "add": "Ajouter une caméra",
     "cameras": "Caméras",
-    "clips": "Clips",
+    "clips": "Vidéos",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
     "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
     "last_person": "Dernière personne",
@@ -99,7 +99,7 @@
   "issues": {
     "restart_frigate": {
       "title": "Redémarrez Frigate pour la caméra {name}",
-      "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les clips des personnes qu'après son redémarrage."
+      "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les vidéos des personnes qu'après son redémarrage."
     },
     "still_in_frigate": {
       "title": "Frigate a toujours la caméra {name}",
