@@ -25,10 +25,14 @@ tasks:
     desc: Play every scenario of specs/ on a new Home Assistant, with Frigate and a camera
     cmd: "{{.COMPOSE}} up --build --exit-code-from tests"
 
+  screens:
+    desc: Photograph the product on a new bench, in English and in French, into screens/
+    cmd: "{{.COMPOSE}} --profile screens up --build --scale tests=0 --exit-code-from screens"
+
   up:
     desc: Start the bench to look around, on http://localhost:18123
     cmd: "{{.COMPOSE}} up --build --wait homeassistant frigate"
 
   down:
     desc: Stop the bench and forget it
-    cmd: "{{.COMPOSE}} --profile checks down"
+    cmd: "{{.COMPOSE}} --profile checks --profile screens down"

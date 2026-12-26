@@ -117,7 +117,7 @@ services:
 
   tests:
     build: tests
-    depends_on:
+    depends_on: &bench
       homeassistant:
         condition: service_healthy
       frigate:
@@ -130,6 +130,21 @@ services:
       PART: ${PART:-1/1}
     volumes:
       - ../specs:/specs:ro
+
+  # A real browser in place of the tests, to photograph the product.
+  screens:
+    build:
+      context: tests
+      dockerfile: screens.Dockerfile
+    profiles: [screens]
+    depends_on: *bench
+    # Where Home Assistant looks for the tests, which stand between it and Frigate.
+    networks:
+      default:
+        aliases: [tests]
+    volumes:
+      - ../specs:/specs:ro
+      - ../screens:/screens
 
   # The checks that need nothing running: style, and the rules of the repository.
   checks:
