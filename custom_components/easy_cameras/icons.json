@@ -1,0 +1,7 @@
+{
+  "triggers": {
+    "person_seen": {
+      "trigger": "mdi:walk"
+    }
+  }
+}

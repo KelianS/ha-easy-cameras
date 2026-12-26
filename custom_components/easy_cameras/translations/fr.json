@@ -129,5 +129,11 @@
       "name": "Envoyer mes caméras à Frigate",
       "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer et détecter les personnes."
     }
+  },
+  "triggers": {
+    "person_seen": {
+      "name": "Une personne est vue",
+      "description": "Se déclenche quand Frigate voit une personne sur une caméra que vous choisissez."
+    }
   }
 }

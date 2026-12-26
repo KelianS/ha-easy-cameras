@@ -1,0 +1,6 @@
+person_seen:
+  target:
+    entity:
+      # Frigate's picture of a camera: the one that is not hidden, so each camera once.
+      - integration: frigate
+        domain: camera

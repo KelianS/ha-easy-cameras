@@ -554,6 +554,57 @@ def clips_are_one_press_away(home_assistant: HomeAssistant) -> None:
     assert (found["media_content_type"], found["children_media_class"]) == (kind, kind)
 
 
+@then('I can start an automation with "A person is seen", for "Front door"')
+def can_start_an_automation(home_assistant: HomeAssistant) -> None:
+    def names(language: str) -> dict[str, str]:
+        return home_assistant.ask(
+            "frontend/get_translations",
+            language=language,
+            category="triggers",
+            integration=["easy_cameras"],
+        )["resources"]
+
+    [name] = [key for key, text in names("en").items() if text == "A person is seen"]
+    assert names("fr")[name] == "Une personne est vue"
+    trigger = "easy_cameras." + name.split(".")[3]
+    # What the automation editor lets me point it at: the camera, once.
+    [camera] = [
+        camera
+        for camera in home_assistant.cameras()
+        if trigger
+        in home_assistant.ask(
+            "get_triggers_for_target", target={"entity_id": [camera["entity_id"]]}
+        )
+    ]
+    assert camera["attributes"]["friendly_name"] == NAME
+
+    def ran() -> list[str | None]:
+        return [
+            state["attributes"]["last_triggered"]
+            for state in home_assistant.cameras(all_kinds=True)
+            if state["attributes"].get("id") == "person"
+        ]
+
+    automation = "config/automation/config/person"
+    home_assistant.post(
+        automation,
+        {
+            "alias": "Person",
+            "triggers": [
+                {"trigger": trigger, "target": {"entity_id": [camera["entity_id"]]}}
+            ],
+            "actions": [],
+        },
+    )
+    try:
+        assert wait_for(ran, "The automation") == [None]
+        # How many people Frigate sees: said once, to who listens.
+        announce(PERSON.removesuffix("/snapshot"), b"1", kept=False)
+        wait_for(lambda: ran()[0], "The automation running")
+    finally:
+        home_assistant.delete(automation)
+
+
 @when('I remove "Front door"')
 def remove_it(home_assistant: HomeAssistant) -> None:
     [entry] = home_assistant.entries("easy_cameras")

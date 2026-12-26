@@ -181,6 +181,20 @@ def person_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str |
     )
 
 
+def person_sensor(hass: HomeAssistant, picture: str) -> str | None:
+    """Return what says that a camera sees a person, from Frigate's picture of it."""
+    known = er.async_get(hass)
+    seen = known.async_get(picture)
+    if seen is None or (seen.platform, seen.domain) != (FRIGATE, "camera"):
+        return None
+    camera = seen.unique_id.rpartition(":")[2]
+    return known.async_get_entity_id(
+        "binary_sensor",
+        FRIGATE,
+        f"{seen.config_entry_id}:occupancy_sensor:{camera}_person",
+    )
+
+
 def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return where Home Assistant lists the clips Frigate keeps of a camera."""
     try:

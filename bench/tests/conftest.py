@@ -199,9 +199,9 @@ def frigate_cameras() -> dict[str, Any]:
     return ask_frigate("GET", "config")["cameras"]
 
 
-def announce(topic: str, what: bytes = b"") -> None:
+def announce(topic: str, what: bytes = b"", kept: bool = True) -> None:
     """Say what Frigate says, to who listens and who comes later; or take it back."""
-    publish.single(topic, what, retain=True, hostname="mosquitto")
+    publish.single(topic, what, retain=kept, hostname="mosquitto")
 
 
 class FrigateLine:
