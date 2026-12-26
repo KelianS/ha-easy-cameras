@@ -389,6 +389,7 @@ def accept(home_assistant: HomeAssistant, offer: dict[str, Any]) -> None:
 @then("its live video plays")
 def live_video_plays(home_assistant: HomeAssistant) -> None:
     [card] = pictures(home_assistant)
+    assert card["camera_view"] == "live"
     live = home_assistant.open_live_video(card["entity"])
     first, second = home_assistant.wait_for_video(live, pieces=2)
 
