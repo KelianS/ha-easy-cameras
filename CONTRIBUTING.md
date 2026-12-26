@@ -7,6 +7,12 @@
 
 A bug starts with the scenario that shows it. What the user cannot see starts at step 2.
 
+## Try it
+
+`task up` starts a new Home Assistant on <http://localhost:18123>, with Frigate, the simulated cameras
+(account `fixture-user`, password `fixture-pass`) and the code of your working copy. `task down`
+forgets it.
+
 ## Rules
 
 - Write the least. No text repeats a test, a report, the code or another text.
