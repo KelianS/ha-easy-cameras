@@ -5,10 +5,11 @@ from datetime import datetime
 import io
 import json
 import random
+import re
 import socket
 import time
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 import warnings
 
 from conftest import (
@@ -17,6 +18,7 @@ from conftest import (
     HOME_ASSISTANT,
     PASSWORD,
     PERSON,
+    STRATEGY,
     Dialog,
     FrigateLine,
     HomeAssistant,
@@ -68,14 +70,60 @@ def installed(home_assistant: HomeAssistant) -> None:
     confirm(add_easy_cameras(home_assistant))
 
 
-@then("the Cameras page is in the menu")
-def page_is_in_the_menu(home_assistant: HomeAssistant) -> None:
-    assert home_assistant.ask("get_panels")["easy-cameras"]["title"] == "Cameras"
+def offered() -> list[str]:
+    """Return what Home Assistant's pages load of Easy Cameras."""
+    pages = requests.get(HOME_ASSISTANT, timeout=30).text
+    assert "__haLoadExtraModules" in pages
+    return re.findall(r'import\("(/easy_cameras/[^"]+)"\)', pages)
 
 
-@then("the Cameras page is no longer in the menu")
-def page_is_no_longer_in_the_menu(home_assistant: HomeAssistant) -> None:
-    assert "easy-cameras" not in home_assistant.ask("get_panels")
+@then("Home Assistant offers the Cameras page among its dashboards")
+def offers_the_page(home_assistant: HomeAssistant) -> None:
+    [address] = offered()
+    said = parse_qs(urlsplit(address).query)
+    assert said["title"] == ["Cameras"]
+    assert said["description"] == ["All your cameras on one page"]
+    script = requests.get(f"{HOME_ASSISTANT}{address}", timeout=30)
+    assert script.headers["Content-Type"].startswith("text/javascript")
+    # How the dialog lists it, then how Home Assistant finds it.
+    listed = script.text.partition("window.customStrategies.push(")[2]
+    assert f'type: "{STRATEGY}"' in listed
+    assert 'strategyType: "dashboard"' in listed
+    assert f'define("ll-strategy-dashboard-{STRATEGY}"' in script.text
+    # And once added, it has something to show.
+    assert "markdown" in [card["type"] for card in page(home_assistant)]
+
+
+@then("Home Assistant no longer offers the Cameras page")
+def no_longer_offers_the_page() -> None:
+    assert offered() == []
+
+
+@then("I am told how to add the Cameras page")
+def told_how_to_add_the_page(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    # Where the dialog ends, and in a notice for who closed it without reading.
+    where = f"camera.create_entry.{dialog.screen['description']}"
+    [notice] = home_assistant.notices("add_page")
+    for text, links in (
+        (
+            home_assistant.texts("config_subentries")[where],
+            dialog.screen["description_placeholders"],
+        ),
+        (
+            home_assistant.texts("issues")["add_page.description"],
+            notice["translation_placeholders"],
+        ),
+    ):
+        assert "Settings > Dashboards" in text
+        assert "**Add dashboard**, pick **Easy Cameras**, then **Create**" in text
+        assert ' href="/config/lovelace/dashboards" ' in text.format(**links)
+
+
+@when("I add it from Home Assistant's dashboards")
+def add_the_page(home_assistant: HomeAssistant) -> None:
+    page(home_assistant)
+    # Opened once: nothing is left to tell.
+    assert home_assistant.notices("add_page") == []
 
 
 @then("Easy Cameras looks for my first camera")
@@ -268,8 +316,7 @@ def home_assistant_has_it_once(home_assistant: HomeAssistant) -> None:
 
 def blocks(home_assistant: HomeAssistant) -> list[list[dict[str, Any]]]:
     """Return the cards the Cameras page shows now, one above the other in each block."""
-    config = home_assistant.ask("lovelace/config", url_path="easy-cameras", force=True)
-    [view] = config["views"]
+    [view] = home_assistant.cameras_page()["views"]
     states = {
         state["entity_id"]: state["state"]
         for state in home_assistant.cameras(all_kinds=True)
@@ -952,9 +999,8 @@ def noticed(home_assistant: HomeAssistant, notice: str) -> str:
 
     def cameras() -> list[str]:
         return [
-            issue["translation_placeholders"]["name"]
-            for issue in home_assistant.ask("repairs/list_issues")["issues"]
-            if issue["translation_key"] == notice
+            shown["translation_placeholders"]["name"]
+            for shown in home_assistant.notices(notice)
         ]
 
     assert wait_for(cameras, "The notice") == [NAME]

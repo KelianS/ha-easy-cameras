@@ -1,25 +1,39 @@
 """The Cameras page, made of Home Assistant's own cards."""
 
-from typing import Any, override
+from hashlib import sha256
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlencode
 
-from homeassistant.components.frontend import (
-    async_register_built_in_panel,
-    async_remove_panel,
-)
-from homeassistant.components.lovelace import LOVELACE_DATA
-from homeassistant.components.lovelace.dashboard import LovelaceConfig
+from homeassistant.components import websocket_api
+from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
+from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.json import cached_json_fragment, json_fragment
+from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.translation import async_get_translations
+from homeassistant.util.hass_dict import HassKey
 
 from . import frigate, onvif
 from .cameras import best_picture
 from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
 
-PATH = "easy-cameras"
+# What Home Assistant's pages load to offer ours among the dashboards.
+SCRIPT = Path(__file__).parent / "page.js"
+ADDRESS = f"/{DOMAIN}/{SCRIPT.name}"
+
+CHANGED = f"{DOMAIN}_page_changed"
+
+# The notice that is there until the page was opened once.
+ADD_PAGE = "add_page"
+# With a target, Home Assistant loads anew: a page already open lacks our script.
+LINK = {
+    "link": '<a href="/config/lovelace/dashboards" target="_top">',
+    "end": "</a>",
+}
 
 # Frigate's own guides: nothing to keep up to date here.
 FRIGATE_GUIDES = {
@@ -32,24 +46,25 @@ FRIGATE_GUIDES = {
 TURNS = (("pan", "LEFT"), ("tilt", "UP"), ("tilt", "DOWN"), ("pan", "RIGHT"))
 
 
-class CamerasPage(LovelaceConfig):
-    """Made again from the cameras each time it opens, never stored."""
+class CamerasPage:
+    """Made again from the cameras each time it is shown, never stored."""
 
-    mode = "yaml"
-
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, title: str) -> None:
-        """Keep what the page is made from."""
-        super().__init__(hass, PATH, {"title": title})
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, script: str) -> None:
+        """Keep what the page is made from, and the address of its script."""
+        self.hass = hass
+        self.script = script
         self._entry = entry
-        self._title = title
         self._unwatched: set[str] = set()
 
-    @override
-    async def async_get_info(self) -> dict[str, Any]:
-        return {"mode": self.mode, "views": 1}
+    @property
+    def changes(self) -> str | None:
+        """Return the entity that tells the pages already open to ask again."""
+        return er.async_get(self.hass).async_get_entity_id(
+            "sensor", DOMAIN, self._entry.entry_id
+        )
 
-    @override
-    async def async_load(self, force: bool) -> dict[str, Any]:
+    async def async_load(self) -> dict[str, Any]:
+        """Return the page as a dashboard."""
         texts = await _async_texts(self.hass)
         cameras = list(self._entry.subentries.values())
         sections = [self._cards(camera, texts) for camera in cameras]
@@ -88,10 +103,10 @@ class CamerasPage(LovelaceConfig):
             ]
         )
         return {
-            "title": self._title,
+            "title": texts["cameras"],
             "views": [
                 {
-                    "title": self._title,
+                    "title": texts["cameras"],
                     "type": "sections",
                     "max_columns": 3,
                     "sections": [
@@ -238,10 +253,6 @@ class CamerasPage(LovelaceConfig):
             )
         return kept
 
-    @override
-    async def async_json(self, force: bool) -> json_fragment:
-        return cached_json_fragment(await self.async_load(force))
-
     @callback
     def async_watched(self, camera: ConfigSubentry, watched: bool) -> None:
         """Learn whether Frigate looks at a camera: its picture there stops if not."""
@@ -252,32 +263,80 @@ class CamerasPage(LovelaceConfig):
     @callback
     def async_refresh(self) -> None:
         """Show the change on the pages already open."""
-        self._config_updated()
+        async_dispatcher_send(self.hass, CHANGED)
 
 
-async def async_show(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
-    """Put the page in the menu."""
-    title = (await _async_texts(hass))["cameras"]
-    page = CamerasPage(hass, entry, title)
-    hass.data[LOVELACE_DATA].dashboards[PATH] = page
-    async_register_built_in_panel(
-        hass,
-        "lovelace",
-        title,
-        "mdi:cctv",
-        frontend_url_path=PATH,
-        config={"mode": page.mode},
-        update=True,
+PAGE: HassKey[CamerasPage] = HassKey(f"{DOMAIN}_page")
+
+
+async def async_setup(hass: HomeAssistant) -> None:
+    """Serve the script of the page, and answer it."""
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(ADDRESS, str(SCRIPT), cache_headers=True)]
     )
-    page.async_refresh()
+    websocket_api.async_register_command(hass, _async_open)
+
+
+@websocket_api.websocket_command({"type": f"{DOMAIN}/page"})
+@websocket_api.async_response
+async def _async_open(
+    hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+) -> None:
+    """Return the page to who opens it, who then no longer needs to be told of it."""
+    if (page := hass.data.get(PAGE)) is None:
+        why = (await _async_texts(hass, "exceptions"))["not_running.message"]
+        card = {"type": "markdown", "content": why}
+        connection.send_result(msg["id"], {"page": {"views": [{"cards": [card]}]}})
+        return
+    ir.async_delete_issue(hass, DOMAIN, ADD_PAGE)
+    connection.send_result(
+        msg["id"], {"page": await page.async_load(), "changes": page.changes}
+    )
+
+
+async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
+    """Offer the page among the dashboards that Home Assistant can add."""
+    texts = await _async_texts(hass)
+    script = await hass.async_add_executor_job(SCRIPT.read_bytes)
+    # Another address for another script: browsers keep the one they have.
+    about = {
+        "title": texts["cameras"],
+        "description": texts["page"],
+        "v": sha256(script).hexdigest()[:8],
+    }
+    async_withdraw(hass)
+    page = CamerasPage(hass, entry, f"{ADDRESS}?{urlencode(about)}")
+    hass.data[PAGE] = page
+    add_extra_js_url(hass, page.script)
     return page
 
 
 @callback
-def async_hide(hass: HomeAssistant) -> None:
-    """Take the page out of the menu."""
-    hass.data[LOVELACE_DATA].dashboards.pop(PATH, None)
-    async_remove_panel(hass, PATH, warn_if_unknown=False)
+def async_withdraw(hass: HomeAssistant) -> None:
+    """Offer the page no longer. A dashboard already made of it is the user's."""
+    if page := hass.data.pop(PAGE, None):
+        remove_extra_js_url(hass, page.script)
+
+
+@callback
+def async_tell(hass: HomeAssistant) -> None:
+    """Tell how to add the page, until it was opened once."""
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        ADD_PAGE,
+        is_fixable=False,
+        is_persistent=True,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ADD_PAGE,
+        translation_placeholders=LINK,
+    )
+
+
+@callback
+def async_was_opened(hass: HomeAssistant) -> bool:
+    """Whether the user already found the page."""
+    return ir.async_get(hass).async_get_issue(DOMAIN, ADD_PAGE) is None
 
 
 def _once_known(entity: str, card: dict[str, Any]) -> dict[str, Any]:
@@ -305,6 +364,7 @@ def _button(name: str, icon: str, action: dict[str, str]) -> dict[str, Any]:
     }
 
 
-async def _async_texts(hass: HomeAssistant) -> dict[str, str]:
-    texts = await async_get_translations(hass, hass.config.language, "common", {DOMAIN})
-    return {key.rpartition(".")[2]: text for key, text in texts.items()}
+async def _async_texts(hass: HomeAssistant, category: str = "common") -> dict[str, str]:
+    texts = await async_get_translations(hass, hass.config.language, category, {DOMAIN})
+    place = f"component.{DOMAIN}.{category}."
+    return {key.removeprefix(place): text for key, text in texts.items()}

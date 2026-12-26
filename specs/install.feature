@@ -4,8 +4,15 @@ Feature: Install Easy Cameras
     When I add Easy Cameras
     Then Home Assistant only asks to confirm
     When I confirm
-    Then the Cameras page is in the menu
+    Then Home Assistant offers the Cameras page among its dashboards
     And Easy Cameras looks for my first camera
+
+  Scenario: Add the Cameras page
+    Given Easy Cameras is installed
+    When I add the camera "Front door"
+    Then I am told how to add the Cameras page
+    When I add it from Home Assistant's dashboards
+    Then "Front door" is on the Cameras page
 
   Scenario: Second time
     Given Easy Cameras is installed
@@ -16,5 +23,5 @@ Feature: Install Easy Cameras
     Given Easy Cameras is installed
     When I add the camera "Front door"
     And I uninstall Easy Cameras
-    Then the Cameras page is no longer in the menu
+    Then Home Assistant no longer offers the Cameras page
     And Home Assistant has my camera only once

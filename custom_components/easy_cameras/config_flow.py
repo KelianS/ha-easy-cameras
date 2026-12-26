@@ -36,7 +36,7 @@ from homeassistant.helpers.selector import (
 )
 import probatio
 
-from . import cameras, frigate, onvif
+from . import cameras, frigate, onvif, page
 from .const import (
     CONF_FRIGATE,
     CONF_FRIGATE_ACCOUNT,
@@ -108,6 +108,7 @@ async def _async_sign_in_to_frigate(
 class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up Easy Cameras itself, before any camera."""
 
+    MINOR_VERSION = 2
     kept_out = "frigate_account"
 
     @classmethod
@@ -141,7 +142,8 @@ class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_abort(reason="reauth_successful")
 
     async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
-        """Go on with the first camera."""
+        """Go on with the first camera, and tell of the page."""
+        page.async_tell(self.hass)
         search = await self.hass.config_entries.subentries.async_init(
             (result["result"].entry_id, CONF_CAMERA), context={"source": SOURCE_USER}
         )
@@ -372,7 +374,13 @@ class CameraFlow(ConfigSubentryFlow):
         name = self._answers[CONF_NAME]
         cameras.label(self.hass, data, name, area_id=self._answers.get(CONF_AREA_ID))
         self._entry_is_ours = False  # Confirmed: closing the dialog keeps it.
-        return self.async_create_entry(title=name, data=data)
+        opened = page.async_was_opened(self.hass)
+        return self.async_create_entry(
+            title=name,
+            data=data,
+            description=None if opened else page.ADD_PAGE,
+            description_placeholders=page.LINK,
+        )
 
     @callback
     def async_remove(self) -> None:

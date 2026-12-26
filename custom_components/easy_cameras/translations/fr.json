@@ -6,6 +6,7 @@
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
     "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
     "last_person": "Dernière personne",
+    "page": "Toutes vos caméras sur une page",
     "recording": "Enregistrement",
     "send_to_frigate": "Envoyer mes caméras à Frigate"
   },
@@ -112,6 +113,9 @@
       "abort": {
         "already_added": "Cette caméra est déjà dans Easy Cameras.",
         "uninstalled": "Easy Cameras a été désinstallée."
+      },
+      "create_entry": {
+        "add_page": "Votre caméra est prête. Pour la voir, ajoutez la page **Caméras** à votre menu, une seule fois : {link}ouvrez Paramètres > Tableaux de bord{end}, appuyez sur **Ajouter un tableau de bord**, choisissez **Easy Cameras**, puis **Créer**."
       }
     }
   },
@@ -119,6 +123,9 @@
     "sensor": {
       "last_person": {
         "name": "{name} Dernière personne"
+      },
+      "page_changes": {
+        "name": "Changements de la page Caméras"
       }
     },
     "switch": {
@@ -128,6 +135,10 @@
     }
   },
   "issues": {
+    "add_page": {
+      "title": "Ajoutez la page Caméras à votre menu",
+      "description": "Elle montre toutes vos caméras, en direct. {link}Ouvrez Paramètres > Tableaux de bord{end}, appuyez sur **Ajouter un tableau de bord**, choisissez **Easy Cameras**, puis **Créer**.\n\nCette notification disparaît une fois la page ouverte."
+    },
     "restart_frigate": {
       "title": "Redémarrez Frigate pour la caméra {name}",
       "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les vidéos des personnes qu'après son redémarrage."

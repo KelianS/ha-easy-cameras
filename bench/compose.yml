@@ -31,7 +31,7 @@ services:
       # The image's own copy, which /config would otherwise hide.
       - /config/custom_components/frigate
     healthcheck:
-      test: curl --fail --silent http://localhost:8123/api/onboarding
+      test: curl --fail --silent http://localhost:8123/manifest.json
       interval: 2s
       start_period: 3m
 

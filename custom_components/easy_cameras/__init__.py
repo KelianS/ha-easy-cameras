@@ -41,7 +41,8 @@ type EasyCamerasConfigEntry = ConfigEntry[Running]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Offer the action behind the page's Frigate button."""
+    """Serve the page, and offer the action behind its Frigate button."""
+    await page.async_setup(hass)
 
     async def send_to_frigate(call: ServiceCall) -> None:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
@@ -55,9 +56,19 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     return True
 
 
+async def async_migrate_entry(
+    hass: HomeAssistant, entry: EasyCamerasConfigEntry
+) -> bool:
+    """Tell who had the page in the menu by itself how to add it."""
+    if entry.minor_version < 2:
+        page.async_tell(hass)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
+    return True
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> bool:
     """Set up Easy Cameras."""
-    running = Running(await page.async_show(hass, entry), dict(entry.subentries))
+    running = Running(await page.async_offer(hass, entry), dict(entry.subentries))
     entry.runtime_data = running
 
     @callback
@@ -71,6 +82,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     )
     entry.async_on_unload(entry.add_update_listener(_async_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The page is made of these.
+    running.page.async_refresh()
     # Once the rest is there, and without it waiting for a camera that is off.
     entry.async_create_background_task(
         hass, _async_complete(hass, entry), "Complete the cameras"
@@ -97,14 +110,17 @@ async def async_unload_entry(
     hass: HomeAssistant, entry: EasyCamerasConfigEntry
 ) -> bool:
     """Unload Easy Cameras. The cameras stay: they work without it."""
-    page.async_hide(hass)
+    if entry.disabled_by:
+        page.async_withdraw(hass)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(
     hass: HomeAssistant, entry: EasyCamerasConfigEntry
 ) -> None:
-    """Take back the notices that only Easy Cameras would have."""
+    """Take back the page, and the notices that only Easy Cameras would have."""
+    page.async_withdraw(hass)
+    async_delete_issue(hass, DOMAIN, page.ADD_PAGE)
     for camera in entry.subentries:
         async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera}")
 

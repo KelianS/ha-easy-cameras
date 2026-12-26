@@ -50,8 +50,7 @@ class Recording(SwitchEntity):
         self._attr_translation_placeholders = {"name": camera.title}
 
     async def async_added_to_hass(self) -> None:
-        """Come on the page, and ask Frigate again as soon as it is there."""
-        self._page.async_refresh()
+        """Ask Frigate again as soon as it is there."""
         self.async_on_remove(
             frigate.async_when_started(
                 self.hass, lambda: self.async_schedule_update_ha_state(True)
