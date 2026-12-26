@@ -18,6 +18,6 @@ forgets it.
 - Write the least. No text repeats a test, a report, the code or another text.
 - What matters is a scenario. What a tool can hold is a test in [`checks/`](checks/).
 - A scenario is short, says what the user does and sees, and is never loosened to pass.
-- A pull request says why in one sentence, then only what `specs/` and CI cannot: a screen before
-  and after, a choice to make.
+- A pull request says why in one sentence, then only what `specs/` and CI cannot: a choice to make.
+  CI adds the screens it changes, before and after.
 - Commits read `type(scope): effect`.
