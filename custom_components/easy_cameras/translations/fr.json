@@ -81,7 +81,18 @@
       }
     }
   },
+  "entity": {
+    "switch": {
+      "recording": {
+        "name": "Enregistrement"
+      }
+    }
+  },
   "issues": {
+    "restart_frigate": {
+      "title": "Redémarrez Frigate pour la caméra {name}",
+      "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les clips des personnes qu'il voit qu'après son redémarrage."
+    },
     "still_in_frigate": {
       "title": "Frigate a toujours la caméra {name}",
       "description": "Frigate n'a pas répondu quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
@@ -103,6 +114,9 @@
     },
     "not_sent_frigate": {
       "message": "Frigate n'a pas pris la caméra {name}. Frigate tourne-t-il ?"
+    },
+    "recording_not_changed": {
+      "message": "Frigate n'a pas changé l'enregistrement de la caméra {name}. Frigate tourne-t-il ?"
     },
     "not_sent_cannot_connect": {
       "message": "La caméra {name} ne répond pas. Allumez-la, puis réessayez."

@@ -42,6 +42,7 @@ class CamerasPage(LovelaceConfig):
         super().__init__(hass, PATH, {"title": title})
         self._entry = entry
         self._title = title
+        self._unwatched: set[str] = set()
 
     @override
     async def async_get_info(self) -> dict[str, Any]:
@@ -104,13 +105,15 @@ class CamerasPage(LovelaceConfig):
         """Show the camera, or say that it does not answer: never an old picture."""
         picture = {
             "type": "picture-entity",
-            "entity": best_picture(self.hass, camera.data),
+            "entity": best_picture(
+                self.hass, camera.data, camera.subentry_id not in self._unwatched
+            ),
             "name": camera.title,
             "show_state": False,
             "aspect_ratio": "16:9",
             "grid_options": {"columns": 12},
         }
-        shown = [picture, *self._arrows(camera)]
+        shown = [picture, *self._arrows(camera), *self._recording(camera)]
         answers = er.async_get(self.hass).async_get_entity_id(
             "binary_sensor", DOMAIN, camera.subentry_id
         )
@@ -171,9 +174,34 @@ class CamerasPage(LovelaceConfig):
             }
         ]
 
+    def _recording(self, camera: ConfigSubentry) -> list[dict]:
+        """Let the user stop Frigate's recording of a camera, and start it again."""
+        switch = er.async_get(self.hass).async_get_entity_id(
+            "switch", DOMAIN, camera.subentry_id
+        )
+        if not camera.data[CONF_FRIGATE] or switch is None:
+            return []
+        return [
+            {
+                "type": "tile",
+                "entity": switch,
+                "icon": "mdi:record-rec",
+                "features": [{"type": "toggle"}],
+                "features_position": "inline",
+                "grid_options": {"columns": 12},
+            }
+        ]
+
     @override
     async def async_json(self, force: bool) -> json_fragment:
         return cached_json_fragment(await self.async_load(force))
+
+    @callback
+    def async_watched(self, camera: ConfigSubentry, watched: bool) -> None:
+        """Learn whether Frigate looks at a camera: its picture there stops if not."""
+        if watched == (camera.subentry_id in self._unwatched):
+            self._unwatched ^= {camera.subentry_id}
+            self.async_refresh()
 
     @callback
     def async_refresh(self) -> None:

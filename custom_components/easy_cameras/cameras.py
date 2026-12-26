@@ -14,7 +14,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.issue_registry import IssueSeverity, async_create_issue
+from homeassistant.helpers.issue_registry import (
+    IssueSeverity,
+    async_create_issue,
+    async_delete_issue,
+)
 
 from . import frigate, onvif
 from .const import (
@@ -34,9 +38,12 @@ def address(hass: HomeAssistant, data: Mapping[str, Any]) -> tuple[str, int] | N
     return None
 
 
-def best_picture(hass: HomeAssistant, data: Mapping[str, Any]) -> str | None:
-    """Return the entity to show: Frigate's when it works, it spares the camera."""
-    if (camera := data[CONF_FRIGATE]) and (entry := frigate.connected(hass)):
+def best_picture(
+    hass: HomeAssistant, data: Mapping[str, Any], watched: bool
+) -> str | None:
+    """Return the entity to show: Frigate's while it looks, it spares the camera."""
+    camera = data[CONF_FRIGATE]
+    if watched and camera and (entry := frigate.connected(hass)):
         entity = frigate.camera_entity(hass, entry, camera)
         state = hass.states.get(entity) if entity else None
         if state and state.state != STATE_UNAVAILABLE:
@@ -76,6 +83,7 @@ def share(
 
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
     """Remove what we added for a camera, and nothing else."""
+    async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera.subentry_id}")
     if camera.data[CONF_FRIGATE_IS_OURS] and (entry := frigate.connected(hass)):
         try:
             await frigate.async_remove(hass, entry, camera.data[CONF_FRIGATE])

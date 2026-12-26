@@ -1,5 +1,7 @@
 """Give a camera to Frigate, through the integration that already knows it."""
 
+from contextlib import suppress
+import logging
 import re
 from typing import Any
 
@@ -80,6 +82,10 @@ async def async_add(
     except CannotAdd:
         await _async_forget_relays(hass, entry, relays)
         raise
+    # Said once more, or Frigate's own switches show a camera that records as off.
+    with suppress(CannotAdd):
+        for kept in ("recordings", "snapshots"):
+            await _async_set(hass, entry, camera, kept, on=True)
     await hass.config_entries.async_reload(entry.entry_id)
     return camera, True
 
@@ -106,6 +112,58 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
     )
     await _async_forget_relays(hass, entry, relays)
     await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_watches(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str
+) -> tuple[bool, bool]:
+    """Return whether Frigate looks at a camera, and whether it records it."""
+    config = await _async_ask(hass, entry, "get", "config", quietly=True)
+    if (found := config["cameras"].get(camera)) is None:
+        raise CannotAdd("frigate")
+    return found["enabled"], found["enabled"] and found["record"]["enabled"]
+
+
+async def async_record(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str, on: bool
+) -> int | None:
+    """Make Frigate look at a camera and record it, or leave it alone.
+
+    Return when Frigate started, if it must start again to keep photos and clips.
+    """
+    if not on:
+        # With its recording alone off, Frigate goes on keeping photos of people.
+        await _async_set(hass, entry, camera, "enabled", on=False)
+        if (await async_watches(hass, entry, camera))[0]:
+            raise CannotAdd("frigate")
+        return None
+    config = await _async_ask(hass, entry, "get", "config")
+    if (found := config["cameras"].get(camera)) is None:
+        raise CannotAdd("frigate")
+    started = None
+    # Our first version wrote neither, and Frigate refuses to record without.
+    if not found["record"]["enabled_in_config"]:
+        started = await async_started(hass, entry)
+        for kept in ("record", "snapshots"):
+            await _async_change(
+                hass,
+                entry,
+                f"config/cameras/{camera}/{kept}",
+                {"cameras": {camera: {kept: {"enabled": True}}}},
+            )
+        await _async_set(hass, entry, camera, "snapshots", on=True)
+    for asked in ("recordings", "enabled"):
+        await _async_set(hass, entry, camera, asked, on=True)
+    # Frigate answers that all went well even when it refused.
+    if not (await async_watches(hass, entry, camera))[1]:
+        raise CannotAdd("frigate")
+    return started
+
+
+async def async_started(hass: HomeAssistant, entry: ConfigEntry) -> int:
+    """Return when Frigate started, by its own clock."""
+    service = (await _async_ask(hass, entry, "get", "stats", quietly=True))["service"]
+    return service["last_updated"] - service["uptime"]
 
 
 def camera_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
@@ -169,6 +227,19 @@ async def _async_change(
     await _async_ask(hass, entry, "get", "config")
 
 
+async def _async_set(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str, what: str, *, on: bool
+) -> None:
+    """Switch a part of a camera, in a way Frigate remembers and tells others."""
+    await _async_ask(
+        hass,
+        entry,
+        "put",
+        f"camera/{camera}/set/{what}",
+        body={"value": "ON" if on else "OFF"},
+    )
+
+
 async def _async_forget_relays(
     hass: HomeAssistant, entry: ConfigEntry, relays: Any
 ) -> None:
@@ -185,12 +256,13 @@ async def _async_ask(
     method: str,
     path: str,
     body: dict[str, Any] | None = None,
+    quietly: bool = False,
     **query: str,
 ) -> Any:
     """Ask Frigate, signed in the way its integration is.
 
     A stream's address holds the camera's password: nothing of the request or of
-    its failure is logged, but what was asked.
+    its failure is logged, but what was asked: quietly when it is asked often.
     """
     if entry.state is not ConfigEntryState.LOADED:
         raise CannotAdd("frigate")
@@ -210,5 +282,11 @@ async def _async_ask(
             failure = f"answered {answer.status}"
     except Exception as err:  # noqa: BLE001 Another integration's code is in there.
         failure = type(err).__name__
-    LOGGER.warning("Frigate did not take %s %s: %s", method, path, failure)
+    LOGGER.log(
+        logging.DEBUG if quietly else logging.WARNING,
+        "Frigate did not take %s %s: %s",
+        method,
+        path,
+        failure,
+    )
     raise CannotAdd("frigate")
