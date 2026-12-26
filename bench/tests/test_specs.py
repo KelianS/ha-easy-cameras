@@ -9,8 +9,10 @@ import socket
 import time
 from typing import Any
 from urllib.parse import unquote
+import warnings
 
 from conftest import (
+    FRIGATE_ACCOUNT,
     FRIGATE_SETTLES,
     HOME_ASSISTANT,
     PASSWORD,
@@ -738,6 +740,80 @@ def frigate_already_has_another() -> None:
 @given("Frigate does not answer")
 def frigate_does_not_answer(frigate_line: FrigateLine) -> None:
     frigate_line.cut()
+
+
+@given("Frigate asks for an account")
+def frigate_asks_for_an_account(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    # Frigate has two doors: Home Assistant now takes the one that asks who is there,
+    # behind a certificate Frigate made itself.
+    guarded = f"https://tests:{frigate_line.GUARDED_PORT}"
+    with warnings.catch_warnings(action="ignore"):
+        refusal = requests.get(f"{guarded}/api/config", verify=False, timeout=30)
+    assert refusal.status_code == 401
+    ask_frigate("POST", "users", json=FRIGATE_ACCOUNT | {"role": "admin"})
+    [entry] = home_assistant.entries("frigate")
+    home_assistant.remove(entry)
+    # Frigate's integration starts without its figures while Frigate still counts
+    # a camera of the scenario before.
+    wait_for(
+        lambda: not ask_frigate("GET", "stats")["cameras"],
+        "Frigate forgetting the cameras it had",
+    )
+    frigate = home_assistant.open("frigate")
+    frigate.answer(url=guarded, validate_ssl=False, **FRIGATE_ACCOUNT)
+    assert frigate.screen["type"] == "create_entry", frigate.screen
+    [entry] = home_assistant.entries("frigate")
+    assert entry["state"] == "loaded"
+
+
+@then("I am asked for Frigate's account")
+def asked_for_frigates_account(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    assert (dialog.screen["type"], dialog.screen["step_id"]) == (
+        "form",
+        "frigate_account",
+    )
+    asked = [field["name"] for field in dialog.screen["data_schema"]]
+    assert asked == ["username", "password", "verify_ssl"]
+    texts = home_assistant.texts("config_subentries")
+    assert texts["camera.step.frigate_account.title"] == "Sign in to Frigate"
+    # Frigate made its certificate itself: said first, with what to untick.
+    [reason] = dialog.screen["errors"].values()
+    assert reason == "frigate_certificate"
+    assert "untick" in texts[f"camera.error.{reason}"]
+    # Nothing that Frigate's integration signed in with was borrowed.
+    assert frigate_cameras() == {}
+
+
+def type_frigates_account(dialog: Dialog, **account: str) -> None:
+    dialog.answer(**FRIGATE_ACCOUNT | account, verify_ssl=False)
+
+
+@when("I type it")
+def type_it(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    type_frigates_account(dialog)
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+    # Asked once: Home Assistant's own pages no longer ask for it.
+    assert [
+        asked
+        for asked in home_assistant.ask("config_entries/flow/progress")
+        if asked["handler"] == "easy_cameras"
+    ] == []
+
+
+@when("I type a wrong one")
+def type_a_wrong_one(dialog: Dialog) -> None:
+    type_frigates_account(dialog, password="wrong")
+
+
+@then("I am told that Frigate refused the account")
+def told_that_frigate_refused(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    assert dialog.screen["step_id"] == "frigate_account"
+    [reason] = dialog.screen["errors"].values()
+    told = home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+    assert told.startswith("Frigate refused this account.")
+    assert frigate_cameras() == {}
 
 
 @when("Frigate does not answer")

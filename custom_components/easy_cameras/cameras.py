@@ -136,8 +136,9 @@ async def async_send_to_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None
         hass.config_entries.async_update_subentry(entry, camera, data=data)
         share(hass, data, camera.title)
     if failed:
+        name, reason = failed
         raise HomeAssistantError(
             translation_domain=DOMAIN,
-            translation_key=f"not_sent_{failed[1]}",
-            translation_placeholders={"name": failed[0]},
+            translation_key=frigate.told(reason, f"not_sent_{reason}"),
+            translation_placeholders={"name": name},
         )

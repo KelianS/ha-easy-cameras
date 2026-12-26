@@ -28,6 +28,19 @@ Feature: Frigate, for those who use it
     When I go on without Frigate
     Then "Front door" is on the Cameras page
 
+  Scenario: Frigate asks for an account
+    Given Frigate asks for an account
+    When I add the camera "Front door"
+    Then I am asked for Frigate's account
+    When I type it
+    Then Frigate looks for people in the small picture of "Front door"
+
+  Scenario: A wrong account for Frigate
+    Given Frigate asks for an account
+    When I add the camera "Front door"
+    And I type a wrong one
+    Then I am told that Frigate refused the account
+
   Scenario: Remove a camera
     When I add the camera "Front door"
     And I remove "Front door"

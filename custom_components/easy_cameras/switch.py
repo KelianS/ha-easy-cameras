@@ -95,6 +95,9 @@ class Recording(SwitchEntity):
         except CannotAdd:
             self._attr_available = False
             return
+        if not self._attr_available:
+            # Frigate is back, and said where its clips are.
+            self._page.async_refresh()
         self._attr_available = True
         self._page.async_watched(self._camera, watched)
 
@@ -109,6 +112,6 @@ class Recording(SwitchEntity):
         except CannotAdd as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
-                translation_key="recording_not_changed",
+                translation_key=frigate.told(err.reason, "recording_not_changed"),
                 translation_placeholders={"name": self._camera.title},
             ) from err

@@ -14,7 +14,25 @@
       "user": {
         "title": "Easy Cameras",
         "description": "Install Easy Cameras, then look for your cameras?"
+      },
+      "frigate_account": {
+        "title": "Sign in to Frigate",
+        "description": "Use the account you open Frigate with. It must be an administrator's.",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "verify_ssl": "Check Frigate's certificate"
+        }
       }
+    },
+    "error": {
+      "frigate": "Frigate does not answer. Is Frigate running?",
+      "frigate_account": "Frigate asks for an account.",
+      "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: untick the check below.",
+      "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's."
+    },
+    "abort": {
+      "reauth_successful": "Frigate took the account."
     }
   },
   "config_subentries": {
@@ -58,6 +76,15 @@
             "other": "No, pick another one"
           }
         },
+        "frigate_account": {
+          "title": "Sign in to Frigate",
+          "description": "Use the account you open Frigate with. It must be an administrator's.",
+          "data": {
+            "username": "Username",
+            "password": "Password",
+            "verify_ssl": "Check Frigate's certificate"
+          }
+        },
         "frigate_failed": {
           "title": "Frigate did not take the camera",
           "description": "It works in Home Assistant. Without Frigate, there is no recording or detection.",
@@ -76,7 +103,11 @@
         "not_supported": "This camera does not speak ONVIF. Easy Cameras cannot add it yet.",
         "nothing_found": "No camera found. Check that it is on and on the same network, or type its address.",
         "unexpected": "Home Assistant's ONVIF integration answered something unexpected. The camera was not added.",
-        "onvif_error": "Home Assistant's ONVIF integration cannot read what this camera answers. Easy Cameras cannot add it yet."
+        "onvif_error": "Home Assistant's ONVIF integration cannot read what this camera answers. Easy Cameras cannot add it yet.",
+        "frigate_account": "Frigate asks for an account.",
+        "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: untick the check below.",
+        "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
+        "frigate": "Frigate does not answer. Is Frigate running?"
       },
       "abort": {
         "already_added": "This camera is already in Easy Cameras.",
@@ -122,6 +153,9 @@
     },
     "not_sent_frigate": {
       "message": "Frigate did not take the camera {name}. Is Frigate running?"
+    },
+    "frigate_kept_out": {
+      "message": "Frigate asks Easy Cameras to sign in. Do it in Settings, Devices & services, Easy Cameras, then try again."
     },
     "recording_not_changed": {
       "message": "Frigate did not change the recording of the camera {name}. Is Frigate running?"

@@ -11,6 +11,9 @@ CONF_ONVIF_IS_OURS = "onvif_is_ours"
 CONF_FRIGATE = "frigate"
 CONF_FRIGATE_IS_OURS = "frigate_is_ours"
 
+# What Easy Cameras itself holds: how to sign in to a Frigate that asks for it.
+CONF_FRIGATE_ACCOUNT = "frigate_account"
+
 
 class CannotAdd(Exception):
     """The camera cannot be added, for a reason the translations explain."""

@@ -21,6 +21,8 @@ CLIENT_ID = f"{HOME_ASSISTANT}/"
 CAMERAS = ("camera", "v380", "blind")
 PERSON = "frigate/front_door/person/snapshot"
 PASSWORD = "fixture-pass"
+# Frigate takes no password under 12 characters.
+FRIGATE_ACCOUNT = {"username": "bench", "password": "fixture-frigate-pass"}
 
 # Frigate 0.18 stops looking at every camera when one comes and goes within a second.
 FRIGATE_SETTLES = 3
@@ -225,13 +227,15 @@ class FrigateLine:
     """The line between Home Assistant and Frigate, that a scenario can cut."""
 
     PORT = 5000
+    # Where Frigate asks who is there, behind a certificate it made itself.
+    GUARDED_PORT = 8971
     VIDEO_PORT = 8554
 
     def __init__(self) -> None:
         """Open the line."""
         self.is_cut = False
         self._calls: set[socket.socket] = set()
-        for port in (self.PORT, self.VIDEO_PORT):
+        for port in (self.PORT, self.GUARDED_PORT, self.VIDEO_PORT):
             listener = socket.create_server(("", port))
             threading.Thread(target=self._listen, args=(listener,), daemon=True).start()
 
@@ -336,7 +340,9 @@ def _nothing_left_behind(
         ask_camera(camera, "on")
     yield
     # A stream's address holds the password: Home Assistant must never log it.
-    assert PASSWORD not in json.dumps(home_assistant.ask("system_log/list"))
+    logged = json.dumps(home_assistant.ask("system_log/list"))
+    assert PASSWORD not in logged
+    assert FRIGATE_ACCOUNT["password"] not in logged
     frigate_line.is_cut = False
     announce(PERSON)
     for seen in ask_frigate("GET", "events"):
@@ -354,3 +360,4 @@ def _nothing_left_behind(
     for integration in ("easy_cameras", "onvif", "frigate"):
         for entry in home_assistant.entries(integration):
             home_assistant.remove(entry)
+    ask_frigate("DELETE", f"users/{FRIGATE_ACCOUNT['username']}")
