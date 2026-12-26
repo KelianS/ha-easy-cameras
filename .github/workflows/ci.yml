@@ -37,6 +37,38 @@ jobs:
         if: failure()
         run: docker compose logs --tail 200
 
+  # Never on pull_request_target: it runs the code of the pull request, and may write.
+  screens:
+    name: Screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # The pictures, on the branch "screens".
+      pull-requests: write # The comment that shows the screens a pull request changes.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Photograph the product
+        run: docker compose --profile screens up --build --scale tests=0 --exit-code-from screens
+      - name: Show what the containers said
+        if: failure()
+        run: docker compose logs --tail 200
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: screens
+      # A fork, or Dependabot, cannot write: its pictures stay in the artifact.
+      - name: Keep the pictures, and show the pull request the screens it changes
+        if: >-
+          github.event_name == 'push' ||
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.actor != 'dependabot[bot]'
+        run: bash .github/screens.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.number }}
+
   checks:
     name: Checks
     runs-on: ubuntu-latest
