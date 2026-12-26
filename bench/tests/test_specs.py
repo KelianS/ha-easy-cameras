@@ -1,15 +1,23 @@
 """Play the scenarios of specs/. A step checks all that its sentence says."""
 
+from datetime import datetime
 import io
+import json
+import random
 import socket
+import time
 from typing import Any
+from urllib.parse import unquote
 
 from conftest import (
+    FRIGATE_SETTLES,
     HOME_ASSISTANT,
     PASSWORD,
+    PERSON,
     Dialog,
     FrigateLine,
     HomeAssistant,
+    announce,
     ask_camera,
     ask_frigate,
     frigate_cameras,
@@ -24,6 +32,8 @@ NAME = "Front door"
 
 # What the recorded camera announces for its two video streams.
 LARGE, LIGHT = (1280, 720), (640, 360)
+
+PHOTO_COMES_AFTER = 2
 
 scenarios("/specs")
 
@@ -259,25 +269,36 @@ def home_assistant_has_it_once(home_assistant: HomeAssistant) -> None:
     assert len(home_assistant.cameras()) == 1
 
 
-def page(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
-    """Return the cards the Cameras page shows now."""
+def blocks(home_assistant: HomeAssistant) -> list[list[dict[str, Any]]]:
+    """Return the cards the Cameras page shows now, one above the other in each block."""
     config = home_assistant.ask("lovelace/config", url_path="easy-cameras", force=True)
     [view] = config["views"]
     states = {
         state["entity_id"]: state["state"]
         for state in home_assistant.cameras(all_kinds=True)
     }
-    shown = []
-    for card in (card for section in view["sections"] for card in section["cards"]):
-        if card["type"] != "conditional":
-            shown.append(card)
-            continue
+
+    def is_shown(card: dict[str, Any]) -> bool:
         [condition] = card["conditions"]
-        state = states.get(condition["entity"])
-        if state == condition.get("state") or state != condition.get(
-            "state_not", state
-        ):
-            shown.append(card["card"])
+        state = states.get(condition["entity"], "unavailable")
+        hidden = condition.get("state_not", [state])
+        return state == condition.get("state") or state not in (
+            [hidden] if isinstance(hidden, str) else hidden
+        )
+
+    return [
+        [
+            card["card"] if card["type"] == "conditional" else card
+            for card in section["cards"]
+            if card["type"] != "conditional" or is_shown(card)
+        ]
+        for section in view["sections"]
+    ]
+
+
+def page(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return the cards the Cameras page shows now."""
+    shown = [card for block in blocks(home_assistant) for card in block]
     assert shown.pop()["name"] == "Add a camera"
     return shown
 
@@ -287,11 +308,19 @@ def pictures(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
 
 
 @then('"Front door" is on the Cameras page')
-def on_the_page(home_assistant: HomeAssistant) -> None:
+def on_the_page(home_assistant: HomeAssistant) -> bytes:
     [card] = wait_for(lambda: pictures(home_assistant), "The camera on the page")
     assert card["name"] == NAME
     picture = home_assistant.get(f"camera_proxy/{card['entity']}").content
     assert Image.open(io.BytesIO(picture)).size in (LARGE, LIGHT)
+    return picture
+
+
+@then("the Cameras page still shows its picture")
+def still_shows_its_picture(home_assistant: HomeAssistant) -> None:
+    first = on_the_page(home_assistant)
+    # Not the last one Frigate took: the picture moves on.
+    wait_for(lambda: on_the_page(home_assistant) != first, "The picture moving on")
 
 
 @then("the Cameras page is empty")
@@ -355,12 +384,258 @@ def accept(home_assistant: HomeAssistant, offer: dict[str, Any]) -> None:
 @then("its live video plays")
 def live_video_plays(home_assistant: HomeAssistant) -> None:
     [card] = pictures(home_assistant)
+    assert card["camera_view"] == "live"
     live = home_assistant.open_live_video(card["entity"])
     first, second = home_assistant.wait_for_video(live, pieces=2)
 
     # Two different pieces: the video moves on.
     assert first
     assert second not in (b"", first)
+
+
+def under_the_picture(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return what the page shows under the picture of the only camera."""
+    [[picture, *under]] = wait_for(
+        lambda: [
+            block
+            for block in blocks(home_assistant)
+            if block and block[0]["type"] == "picture-entity"
+        ],
+        "The camera on the page",
+    )
+    assert picture["name"] == NAME
+    return under
+
+
+@when("I press the left arrow under its picture")
+def press_the_left_arrow(home_assistant: HomeAssistant) -> None:
+    [arrows] = under_the_picture(home_assistant)
+    icons = [arrow["icon"].removeprefix("mdi:arrow-") for arrow in arrows["cards"]]
+    assert icons == ["left", "up", "down", "right"]
+    press = arrows["cards"][0]["tap_action"]
+    assert press["action"] == "perform-action"
+    domain, _, action = press["perform_action"].partition(".")
+    # What the page does on a press.
+    home_assistant.ask(
+        "call_service",
+        domain=domain,
+        service=action,
+        service_data=press["data"],
+        target=press["target"],
+    )
+
+
+@then("the camera is asked to turn left")
+def asked_to_turn_left() -> None:
+    [[move, right, up], stop] = json.loads(ask_camera("camera", "moves"))
+    assert (move, up, stop) == ("ContinuousMove", 0, ["Stop"])
+    assert right < 0
+
+
+@when("I add a camera that cannot turn")
+def add_a_camera_that_cannot_turn(home_assistant: HomeAssistant) -> None:
+    ask_camera("camera", "fixed")
+    add_the_camera(home_assistant)
+
+
+@then("it has no arrows on the Cameras page")
+def has_no_arrows(home_assistant: HomeAssistant) -> None:
+    assert "mdi:arrow" not in json.dumps(under_the_picture(home_assistant))
+
+
+def recording(home_assistant: HomeAssistant) -> dict[str, Any]:
+    """Return the switch under the picture, that one press turns on or off."""
+    [switch] = wait_for(
+        lambda: [
+            card
+            for card in under_the_picture(home_assistant)
+            if card["type"] == "tile" and {"type": "toggle"} in card.get("features", [])
+        ],
+        "The switch under the picture",
+    )
+    assert switch["name"] == "Recording"
+    shown = home_assistant.get(f"states/{switch['entity']}").json()
+    # Away from the page, its name tells it from another camera's.
+    assert shown["attributes"]["friendly_name"] == f"{NAME} Recording"
+    return shown
+
+
+def switch_recording(home_assistant: HomeAssistant, way: str) -> None:
+    shown = recording(home_assistant)
+    assert shown["state"] in {"on", "off"} - {way}
+    # What the card does on a press.
+    home_assistant.ask(
+        "call_service",
+        domain="switch",
+        service=f"turn_{way}",
+        target={"entity_id": shown["entity_id"]},
+    )
+
+
+@when("I switch its recording off on the Cameras page")
+def switch_recording_off(home_assistant: HomeAssistant) -> None:
+    switch_recording(home_assistant, "off")
+
+
+@when("I switch it on")
+def switch_recording_on(home_assistant: HomeAssistant) -> None:
+    switch_recording(home_assistant, "on")
+
+
+@then("the Cameras page shows that its recording is off")
+def shows_that_recording_is_off(home_assistant: HomeAssistant) -> None:
+    wait_for(lambda: recording(home_assistant)["state"] == "off", "The switch off")
+
+
+def last_person(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Return the cards that show a person under the picture: who, then when."""
+    return [
+        card
+        for card in under_the_picture(home_assistant)
+        if card.get("entity", "").startswith("image.")
+        or card.get("name") == "Last person"
+    ]
+
+
+def people_seen() -> list[dict[str, Any]]:
+    """Return the people Frigate says it saw in front of the camera, the last first."""
+    return ask_frigate("GET", "events", params={"labels": "person"})
+
+
+@when("Frigate sees a person in front of it", target_fixture="person")
+def frigate_sees_a_person(home_assistant: HomeAssistant) -> tuple[bytes, float]:
+    # What Frigate keeps is on the page, and nobody yet.
+    clips(home_assistant)
+    assert last_person(home_assistant) == []
+    # No person walks by a test pattern: Frigate is told that it saw one.
+    seen = time.time()
+    ask_frigate(
+        "POST",
+        "events/front_door/person/create",
+        json={"duration": 1, "pre_capture": 0},
+    )
+    wait_for(people_seen, "The person in Frigate")
+    # Its photo comes later, and again each time Home Assistant asks for it:
+    # cut around the person, at the height Frigate announces.
+    photo = io.BytesIO()
+    Image.new("RGB", (120, 270), tuple(random.randbytes(3))).save(photo, "JPEG")
+    time.sleep(PHOTO_COMES_AFTER)
+    announce(PERSON, photo.getvalue())
+    return photo.getvalue(), seen
+
+
+@then("the Cameras page shows that person, and how long ago")
+def shows_that_person(
+    home_assistant: HomeAssistant, person: tuple[bytes, float]
+) -> None:
+    photo, seen = person
+    picture, age = wait_for(
+        lambda: len(shown := last_person(home_assistant)) == 2 and shown, "The person"
+    )
+    assert picture["type"] == "picture-entity"
+    assert home_assistant.get(f"image_proxy/{picture['entity']}").content == photo
+    # A tile shows how long ago such a time was.
+    assert (age["type"], age.get("state_content", "state")) == ("tile", "state")
+    shown = home_assistant.get(f"states/{age['entity']}").json()
+    assert shown["attributes"]["device_class"] == "timestamp"
+    when = datetime.fromisoformat(shown["state"]).timestamp()
+    # When Frigate saw the person, to the second: not when its photo came.
+    since = people_seen()[0]["start_time"]
+    assert seen <= since < seen + PHOTO_COMES_AFTER
+    assert 0 <= since - when < 1
+
+
+def clips(home_assistant: HomeAssistant) -> dict[str, Any]:
+    """Return what a press on the button under the picture does."""
+    [button] = wait_for(
+        lambda: [
+            card
+            for card in under_the_picture(home_assistant)
+            if card["type"] == "button"
+        ],
+        "The button under the picture",
+    )
+    assert button["name"] == "Clips"
+    return button["tap_action"]
+
+
+@then('the clips of "Front door" are one press away')
+def clips_are_one_press_away(home_assistant: HomeAssistant) -> None:
+    press = clips(home_assistant)
+    assert press["action"] == "navigate"
+    browser, _, media = press["navigation_path"].rpartition("/")
+    assert browser == "/media-browser/browser"
+    kind, _, where = unquote(media).partition(",")
+    [camera] = [
+        name
+        for name, known in frigate_cameras().items()
+        if known["friendly_name"] == NAME
+    ]
+    assert where.split("/")[-3] == camera
+    # What the media browser asks when it opens there.
+    found = home_assistant.ask("media_source/browse_media", media_content_id=where)
+    assert (found["media_content_type"], found["children_media_class"]) == (kind, kind)
+
+
+@then('I can start an automation with "A person is seen", for "Front door"')
+def can_start_an_automation(home_assistant: HomeAssistant) -> None:
+    def names(language: str) -> dict[str, str]:
+        return home_assistant.ask(
+            "frontend/get_translations",
+            language=language,
+            category="triggers",
+            integration=["easy_cameras"],
+        )["resources"]
+
+    [name] = [key for key, text in names("en").items() if text == "A person is seen"]
+    assert names("fr")[name] == "Une personne est vue"
+    trigger = "easy_cameras." + name.split(".")[3]
+    # What the automation editor lets me point it at: the camera, once.
+    [camera] = [
+        camera
+        for camera in home_assistant.cameras()
+        if trigger
+        in home_assistant.ask(
+            "get_triggers_for_target", target={"entity_id": [camera["entity_id"]]}
+        )
+    ]
+    assert camera["attributes"]["friendly_name"] == NAME
+
+    def ran() -> list[str | None]:
+        return [
+            state["attributes"]["last_triggered"]
+            for state in home_assistant.cameras(all_kinds=True)
+            if state["attributes"].get("id") == "person"
+        ]
+
+    def nobody() -> bool:
+        return [
+            state["state"]
+            for state in home_assistant.cameras(all_kinds=True)
+            if state["entity_id"] == "binary_sensor.front_door_person_occupancy"
+        ] == ["off"]
+
+    automation = "config/automation/config/person"
+    home_assistant.post(
+        automation,
+        {
+            "alias": "Person",
+            "triggers": [
+                {"trigger": trigger, "target": {"entity_id": [camera["entity_id"]]}}
+            ],
+            "actions": [],
+        },
+    )
+    try:
+        assert wait_for(ran, "The automation") == [None]
+        # Frigate's integration starts again when a camera is added: what Frigate
+        # says before it listens again is lost.
+        wait_for(nobody, "Home Assistant hearing that Frigate sees nobody")
+        # How many people Frigate sees: said once, to who listens.
+        announce(PERSON.removesuffix("/snapshot"), b"1", kept=False)
+        wait_for(lambda: ran()[0], "The automation running")
+    finally:
+        home_assistant.delete(automation)
 
 
 @when('I remove "Front door"')
@@ -370,6 +645,7 @@ def remove_it(home_assistant: HomeAssistant) -> None:
         "config_entries/subentries/list", entry_id=entry["entry_id"]
     )
     assert camera["title"] == NAME
+    time.sleep(FRIGATE_SETTLES)
     home_assistant.ask(
         "config_entries/subentries/delete",
         entry_id=entry["entry_id"],
@@ -398,21 +674,21 @@ def frigate_is_connected(
     assert frigate.screen["type"] == "create_entry", frigate.screen
 
 
-def give_to_frigate(name: str, stream: str) -> None:
+def change_frigate(camera: str, change: str, config: Any) -> None:
     ask_frigate(
         "PUT",
         "config/set",
         json={
             "requires_restart": 0,
-            "update_topic": f"config/cameras/{name}/add",
-            "config_data": {
-                "cameras": {
-                    name: {
-                        "ffmpeg": {"inputs": [{"path": stream, "roles": ["detect"]}]}
-                    }
-                }
-            },
+            "update_topic": f"config/cameras/{camera}/{change}",
+            "config_data": {"cameras": {camera: config}},
         },
+    )
+
+
+def give_to_frigate(name: str, stream: str) -> None:
+    change_frigate(
+        name, "add", {"ffmpeg": {"inputs": [{"path": stream, "roles": ["detect"]}]}}
     )
 
 
@@ -450,6 +726,61 @@ def frigate_looks_for_people() -> None:
         ),
         "Frigate's picture",
     )
+
+
+@given('Frigate has "Front door" from Easy Cameras, without recording')
+def frigate_has_it_without_recording(home_assistant: HomeAssistant) -> None:
+    add_the_camera(home_assistant)
+    camera = frigate_cameras()["front_door"]
+    # All that Easy Cameras wrote before it asked Frigate to record.
+    before = {
+        "friendly_name": camera["friendly_name"],
+        "ffmpeg": {
+            "inputs": [
+                {key: source[key] for key in ("path", "input_args", "roles")}
+                for source in camera["ffmpeg"]["inputs"]
+            ]
+        },
+        "detect": {"enabled": True},
+    }
+    # Frigate remembers what it was last asked, even for a camera that comes back.
+    forgotten = {"record": {"enabled": False}, "snapshots": {"enabled": False}}
+    change_frigate("front_door", "record", forgotten)
+    time.sleep(FRIGATE_SETTLES)
+    change_frigate("front_door", "remove", "")
+    time.sleep(FRIGATE_SETTLES)
+    change_frigate("front_door", "add", before)
+    camera = frigate_cameras()["front_door"]
+    assert camera["enabled"]
+    assert not camera["record"]["enabled"]
+    assert not camera["record"]["enabled_in_config"]
+    assert not camera["snapshots"]["enabled"]
+
+
+@then(
+    parsers.re(
+        'Frigate records "Front door" when it sees a person'
+        "(?P<photo>, and keeps a photo)?"
+    )
+)
+def frigate_keeps_people(photo: str | None) -> None:
+    camera = frigate_cameras()["front_door"]
+    assert camera["enabled"]
+    assert camera["detect"]["enabled"]
+    assert "person" in camera["objects"]["track"]
+    record = camera["record"]
+    assert record["enabled"]
+    assert max(record[kind]["retain"]["days"] for kind in ("alerts", "detections")) > 0
+    # Only then: nothing of the rest of the day is kept.
+    assert (record["continuous"]["days"], record["motion"]["days"]) == (0, 0)
+    if photo:
+        assert camera["snapshots"]["enabled"]
+        assert camera["snapshots"]["retain"]["default"] > 0
+
+
+@then('Frigate no longer records "Front door"')
+def frigate_no_longer_records() -> None:
+    assert not frigate_cameras()["front_door"]["enabled"]
 
 
 @then('Home Assistant shows "Front door" only once')

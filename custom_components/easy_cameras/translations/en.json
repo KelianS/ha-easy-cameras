@@ -2,8 +2,11 @@
   "common": {
     "add": "Add a camera",
     "cameras": "Cameras",
+    "clips": "Clips",
     "off": "Does not answer. Is it switched on, and on the network?",
     "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will send your cameras to Frigate.",
+    "last_person": "Last person",
+    "recording": "Recording",
     "send_to_frigate": "Send my cameras to Frigate"
   },
   "config": {
@@ -81,7 +84,23 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "last_person": {
+        "name": "{name} Last person"
+      }
+    },
+    "switch": {
+      "recording": {
+        "name": "{name} Recording"
+      }
+    }
+  },
   "issues": {
+    "restart_frigate": {
+      "title": "Restart Frigate for the camera {name}",
+      "description": "Frigate now records the camera {name}. It will keep photos and clips of the people it sees only after it restarts."
+    },
     "still_in_frigate": {
       "title": "Frigate still has the camera {name}",
       "description": "Frigate did not answer when you removed it. Remove the camera `{camera}` in Frigate."
@@ -104,6 +123,9 @@
     "not_sent_frigate": {
       "message": "Frigate did not take the camera {name}. Is Frigate running?"
     },
+    "recording_not_changed": {
+      "message": "Frigate did not change the recording of the camera {name}. Is Frigate running?"
+    },
     "not_sent_cannot_connect": {
       "message": "The camera {name} does not answer. Switch it on, then try again."
     }
@@ -112,6 +134,12 @@
     "send_to_frigate": {
       "name": "Send my cameras to Frigate",
       "description": "Gives Frigate the cameras it does not have yet, to record them and detect people."
+    }
+  },
+  "triggers": {
+    "person_seen": {
+      "name": "A person is seen",
+      "description": "Starts when Frigate sees a person on a camera you pick."
     }
   }
 }

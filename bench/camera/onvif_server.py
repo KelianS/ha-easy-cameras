@@ -5,8 +5,8 @@ Usage: python onvif_server.py <folder of recorded exchanges> [--quiet]
 With --quiet, the camera does not announce itself on the network.
 
 The recordings hold neutral values in place of the private ones: the account and
-the address below are the only ones they know. On port 9999, the bench switches
-the camera off and on, and counts the passwords it refused.
+the address below are the only ones they know. On port 9999, the bench has a hand
+on the camera: see Control.
 """
 
 import base64
@@ -32,6 +32,20 @@ SOAP = "{http://www.w3.org/2003/05/soap-envelope}"
 
 CLOCK_ACTION = "{http://www.onvif.org/ver10/device/wsdl}GetSystemDateAndTime"
 STREAM_ACTION = "{http://www.onvif.org/ver10/media/wsdl}GetStreamUri"
+PTZ = "{http://www.onvif.org/ver20/ptz/wsdl}"
+MOVES = {f"{PTZ}ContinuousMove", f"{PTZ}Stop"}
+
+# How a camera says it did move. Not a recording: what the ONVIF standard asks for.
+MOVED = """<?xml version="1.0" encoding="UTF-8"?>
+<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://www.w3.org/2003/05/soap-envelope" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl">
+<SOAP-ENV:Body><tptz:{action}Response></tptz:{action}Response></SOAP-ENV:Body></SOAP-ENV:Envelope>"""
+
+# Where a camera says that it can turn. Without them, it is one that cannot.
+TURNING = re.compile(
+    r"<tt:PTZConfiguration\b.*?</tt:PTZConfiguration>|<tt:PTZ>.*?</tt:PTZ>"
+    r"|<tds:Service><tds:Namespace>[^<]*/ptz/wsdl<.*?</tds:Service>",
+    re.DOTALL,
+)
 
 # How cameras announce themselves. Not a recording: what the ONVIF standard asks for.
 DISCOVERY_GROUP, DISCOVERY_PORT = "239.255.255.250", 3702
@@ -88,6 +102,15 @@ class Request:
             and self._text("Password") == base64.b64encode(digest).decode()
         )
 
+    @property
+    def move(self) -> list[str | float]:
+        """What a move asks for: its name, then how fast to the right and up."""
+        name = self.action.rpartition("}")[2]
+        speed = self._root.find(".//{*}Velocity/{*}PanTilt")
+        if speed is None:
+            return [name]
+        return [name, float(speed.get("x")), float(speed.get("y"))]
+
     def asks_for(self, profile: str) -> bool:
         """Whether the request is about one of the camera's pictures."""
         return self._text("ProfileToken") == profile
@@ -103,6 +126,8 @@ class Camera:
     def __init__(self, recordings: Path) -> None:
         """Sort the exchanges: open to all, behind the account, or refused."""
         self.refusals = 0
+        self.moves: list[list[str | float]] = []
+        self.turns = True
         self._answers: dict[str, tuple[str, Answer]] = {}
         self._open_actions: set[str] = set()
         self._refusal: Answer
@@ -131,12 +156,19 @@ class Camera:
         ):
             self.refusals += request.has_login
             return self._refusal
+        action = request.action.rpartition("}")[2]
         recorded_path, (status, body) = self._answers.get(
             request.action, (None, (0, ""))
         )
-        if recorded_path != path:
-            action = request.action.rpartition("}")[2]
+        if request.action.startswith(PTZ) and not self.turns:
             return Answer(400, NOT_IMPLEMENTED.format(action=action))
+        if request.action in MOVES:
+            self.moves.append(request.move)
+            return Answer(200, MOVED.format(action=action))
+        if recorded_path != path:
+            return Answer(400, NOT_IMPLEMENTED.format(action=action))
+        if not self.turns:
+            body = TURNING.sub("", body)
         if request.action == CLOCK_ACTION:
             body = _set_clock(body)
         # Only the first stream was recorded. The other one is its neighbour.
@@ -175,9 +207,14 @@ class Control(BaseHTTPRequestHandler):
     power: ThreadingHTTPServer | None = None
 
     def do_GET(self) -> None:
-        """Switch the camera (/on, /off), or count the refused passwords (/refusals)."""
+        """Switch the camera (/on, /off), bolt it (/fixed), or read /refusals and /moves."""
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
+        if self.path == "/moves":
+            return _send(self, 200, json.dumps(self.camera.moves), "application/json")
+        if self.path == "/fixed":
+            self.camera.turns = False
+            return _send(self, 200, "", "text/plain")
         if Control.power:
             Control.power.shutdown()
             Control.power.server_close()
@@ -186,6 +223,8 @@ class Control(BaseHTTPRequestHandler):
             Control.power = ThreadingHTTPServer(("", self.camera.port), Handler)
             threading.Thread(target=Control.power.serve_forever, daemon=True).start()
         self.camera.refusals = 0
+        self.camera.moves = []
+        self.camera.turns = True
         return _send(self, 200, "", "text/plain")
 
 

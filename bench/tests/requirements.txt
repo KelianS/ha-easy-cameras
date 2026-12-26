@@ -1,3 +1,4 @@
+paho-mqtt==2.1.0
 pillow==13.0.0
 pytest==9.2.0
 pytest-bdd==9.0.1

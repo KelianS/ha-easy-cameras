@@ -118,6 +118,24 @@ def camera_entity(hass: HomeAssistant, entry_id: str) -> str | None:
     )
 
 
+def can_turn(hass: HomeAssistant, entry_id: str) -> bool:
+    """Whether the camera said that its largest picture can be turned."""
+    entry = hass.config_entries.async_get_entry(entry_id)
+    camera = camera_entity(hass, entry_id)
+    if not entry or entry.state is not ConfigEntryState.LOADED or not camera:
+        return False
+    token = er.async_get(hass).async_get(camera).unique_id.rpartition("#")[2]
+    # The ONVIF integration's own memory, which may change: then, no arrows.
+    try:
+        return any(
+            profile.token == token and bool(profile.ptz and profile.ptz.continuous)
+            for profile in entry.runtime_data.profiles
+        )
+    except AttributeError, TypeError:
+        LOGGER.warning("The ONVIF integration no longer says which cameras can turn")
+        return False
+
+
 async def async_streams(entry: ConfigEntry) -> list[str]:
     """Return where the camera sends its largest picture, then a light one."""
     if entry.state is not ConfigEntryState.LOADED or not entry.runtime_data.profiles:

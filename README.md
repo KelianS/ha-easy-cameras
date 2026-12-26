@@ -43,8 +43,8 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
 - [x] Add an ONVIF camera from start to finish
-- [ ] Tapo and iCSee cameras
-- [ ] Every day, from the Cameras page: move the camera, hide the picture, last person seen, clips
+- [ ] Tapo and iCSee cameras, and hide the picture where the camera itself can
+- [x] Every day, from the Cameras page: turn the camera, last person seen, clips, recording
 - [ ] V380 cameras
 - [ ] Release on the Home Assistant Marketplace
 

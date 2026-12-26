@@ -2,8 +2,11 @@
   "common": {
     "add": "Ajouter une caméra",
     "cameras": "Caméras",
+    "clips": "Clips",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
     "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
+    "last_person": "Dernière personne",
+    "recording": "Enregistrement",
     "send_to_frigate": "Envoyer mes caméras à Frigate"
   },
   "config": {
@@ -81,7 +84,23 @@
       }
     }
   },
+  "entity": {
+    "sensor": {
+      "last_person": {
+        "name": "{name} Dernière personne"
+      }
+    },
+    "switch": {
+      "recording": {
+        "name": "{name} Enregistrement"
+      }
+    }
+  },
   "issues": {
+    "restart_frigate": {
+      "title": "Redémarrez Frigate pour la caméra {name}",
+      "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les clips des personnes qu'après son redémarrage."
+    },
     "still_in_frigate": {
       "title": "Frigate a toujours la caméra {name}",
       "description": "Frigate n'a pas répondu quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
@@ -104,6 +123,9 @@
     "not_sent_frigate": {
       "message": "Frigate n'a pas pris la caméra {name}. Frigate tourne-t-il ?"
     },
+    "recording_not_changed": {
+      "message": "Frigate n'a pas changé l'enregistrement de la caméra {name}. Frigate tourne-t-il ?"
+    },
     "not_sent_cannot_connect": {
       "message": "La caméra {name} ne répond pas. Allumez-la, puis réessayez."
     }
@@ -112,6 +134,12 @@
     "send_to_frigate": {
       "name": "Envoyer mes caméras à Frigate",
       "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer et détecter les personnes."
+    }
+  },
+  "triggers": {
+    "person_seen": {
+      "name": "Une personne est vue",
+      "description": "Se déclenche quand Frigate voit une personne sur une caméra que vous choisissez."
     }
   }
 }

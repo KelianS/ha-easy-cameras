@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.issue_registry import async_delete_issue
 from homeassistant.helpers.typing import ConfigType
 
 from . import page
@@ -20,7 +21,7 @@ from .cameras import async_remove, async_send_to_frigate
 from .const import DOMAIN
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
-PLATFORMS = [Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
 
 @dataclass
@@ -74,6 +75,14 @@ async def async_unload_entry(
     """Unload Easy Cameras. The cameras stay: they work without it."""
     page.async_hide(hass)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: EasyCamerasConfigEntry
+) -> None:
+    """Take back the notices that only Easy Cameras would have."""
+    for camera in entry.subentries:
+        async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera}")
 
 
 async def _async_updated(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:

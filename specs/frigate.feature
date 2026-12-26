@@ -44,3 +44,29 @@ Feature: Frigate, for those who use it
     And Frigate does not answer
     And I remove "Front door"
     Then I am told that Frigate still has it
+
+  Scenario: Frigate keeps the people it sees
+    When I add the camera "Front door"
+    Then Frigate records "Front door" when it sees a person, and keeps a photo
+
+  Scenario: A person walks by
+    When I add the camera "Front door"
+    And Frigate sees a person in front of it
+    Then the Cameras page shows that person, and how long ago
+    And the clips of "Front door" are one press away
+
+  Scenario: Stop recording
+    When I add the camera "Front door"
+    And I switch its recording off on the Cameras page
+    Then Frigate no longer records "Front door"
+    And the Cameras page still shows its picture
+
+  Scenario: A camera sent to Frigate before
+    Given Frigate has "Front door" from Easy Cameras, without recording
+    Then the Cameras page shows that its recording is off
+    When I switch it on
+    Then Frigate records "Front door" when it sees a person
+
+  Scenario: Start an automation when a person is seen
+    When I add the camera "Front door"
+    Then I can start an automation with "A person is seen", for "Front door"
