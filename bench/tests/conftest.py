@@ -22,9 +22,15 @@ CLIENT_ID = f"{HOME_ASSISTANT}/"
 CAMERAS = ("camera", "v380", "blind")
 PERSON = "frigate/front_door/person/snapshot"
 PASSWORD = "fixture-pass"
+# Frigate takes no password under 12 characters.
+FRIGATE_ACCOUNT = {"username": "bench", "password": "fixture-frigate-pass"}
 
 # Frigate 0.18 stops looking at every camera when one comes and goes within a second.
 FRIGATE_SETTLES = 3
+
+# What Home Assistant's own dialog creates once Easy Cameras is picked in it.
+DASHBOARD = "dashboard-cameras"
+STRATEGY = "easy-cameras"
 
 
 def ask_camera(camera: str, what: str) -> str:
@@ -40,6 +46,8 @@ class HomeAssistant:
         self._access_token = access_token
         self._session = requests.Session()
         self._session.headers["Authorization"] = f"Bearer {access_token}"
+        self._page: dict[str, Any] | None = None
+        self._page_changes: tuple[str, Any] = ("", None)
 
     def get(self, path: str) -> requests.Response:
         """Read from the API."""
@@ -83,6 +91,12 @@ class HomeAssistant:
 
     def ask(self, question: str, **details: Any) -> Any:
         """Ask what the pages ask."""
+        answer = self.answer(question, **details)
+        assert answer["success"], answer
+        return answer["result"]
+
+    def answer(self, question: str, **details: Any) -> dict[str, Any]:
+        """Ask what the pages ask, and return the answer even when it is a refusal."""
         link = websocket.create_connection(
             f"{HOME_ASSISTANT.replace('http', 'ws')}/api/websocket", timeout=60
         )
@@ -91,11 +105,70 @@ class HomeAssistant:
             link.send(json.dumps({"type": "auth", "access_token": self._access_token}))
             link.recv()
             link.send(json.dumps({"id": 1, "type": question, **details}))
-            answer = json.loads(link.recv())
+            return json.loads(link.recv())
         finally:
             link.close()
-        assert answer["success"], answer
-        return answer["result"]
+
+    def cameras_page(self) -> dict[str, Any]:
+        """Return the Cameras page, as a browser that stays open on it shows it."""
+        if self._page is None:
+            self._add_dashboard()
+            stored = self.ask("lovelace/config", url_path=DASHBOARD)
+            assert stored == {"strategy": {"type": f"custom:{STRATEGY}"}}
+            self._page_changes = (self.ask("easy_cameras/page")["changes"], None)
+        # What page.js does: it asks again only when told of a change.
+        watched, seen = self._page_changes
+        told = self._session.get(f"{HOME_ASSISTANT}/api/states/{watched}", timeout=30)
+        now = told.json() if told.ok else {"state": "unavailable"}
+        if self._page is None or (now != seen and now["state"] != "unavailable"):
+            answer = self.ask("easy_cameras/page")
+            self._page = answer["page"]
+            self._page_changes = (answer["changes"], now)
+        return self._page
+
+    def _add_dashboard(self) -> None:
+        self.ask(
+            "lovelace/dashboards/create",
+            url_path=DASHBOARD,
+            title="Cameras",
+            icon="mdi:cctv",
+            mode="storage",
+            require_admin=False,
+            show_in_sidebar=True,
+        )
+        self.ask(
+            "lovelace/config/save",
+            url_path=DASHBOARD,
+            config={"strategy": {"type": f"custom:{STRATEGY}"}},
+        )
+
+    def forget_cameras_page(self) -> None:
+        """Close the browser, and delete the dashboard."""
+        self._page = None
+        for dashboard in self.ask("lovelace/dashboards/list"):
+            if dashboard["url_path"] == DASHBOARD:
+                self.ask("lovelace/dashboards/delete", dashboard_id=dashboard["id"])
+
+    def notices(self, about: str) -> list[dict[str, Any]]:
+        """List the notices of a kind that Home Assistant shows."""
+        return [
+            notice
+            for notice in self.ask("repairs/list_issues")["issues"]
+            if notice["translation_key"] == about
+        ]
+
+    def texts(self, category: str, language: str = "en") -> dict[str, str]:
+        """Return what Easy Cameras says in a language, by where it says it."""
+        said = self.ask(
+            "frontend/get_translations",
+            language=language,
+            category=category,
+            integration=["easy_cameras"],
+        )["resources"]
+        return {
+            place.removeprefix(f"component.easy_cameras.{category}."): text
+            for place, text in said.items()
+        }
 
     def open_live_video(self, camera: str) -> str:
         """Open the live video, and return its address."""
@@ -209,13 +282,15 @@ class FrigateLine:
     """The line between Home Assistant and Frigate, that a scenario can cut."""
 
     PORT = 5000
+    # Where Frigate asks who is there, behind a certificate it made itself.
+    GUARDED_PORT = 8971
     VIDEO_PORT = 8554
 
     def __init__(self) -> None:
         """Open the line."""
         self.is_cut = False
         self._calls: set[socket.socket] = set()
-        for port in (self.PORT, self.VIDEO_PORT):
+        for port in (self.PORT, self.GUARDED_PORT, self.VIDEO_PORT):
             listener = socket.create_server(("", port))
             threading.Thread(target=self._listen, args=(listener,), daemon=True).start()
 
@@ -308,6 +383,14 @@ def home_assistant() -> HomeAssistant:
         "Home Assistant running",
         seconds=180,
     )
+    # Its pages open only once these questions are answered.
+    for question in ("core_config", "analytics", "integration"):
+        signed_in.post(
+            f"onboarding/{question}",
+            {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID}
+            if question == "integration"
+            else {},
+        )
     return signed_in
 
 
@@ -326,7 +409,10 @@ def _nothing_left_behind(
         ask_camera(camera, "on")
     yield
     # A stream's address holds the password: Home Assistant must never log it.
-    assert PASSWORD not in json.dumps(home_assistant.ask("system_log/list"))
+    logged = json.dumps(home_assistant.ask("system_log/list"))
+    assert PASSWORD not in logged
+    assert FRIGATE_ACCOUNT["password"] not in logged
+    home_assistant.forget_cameras_page()
     frigate_line.is_cut = False
     announce(PERSON)
     for seen in ask_frigate("GET", "events"):
@@ -344,3 +430,4 @@ def _nothing_left_behind(
     for integration in ("easy_cameras", "onvif", "frigate"):
         for entry in home_assistant.entries(integration):
             home_assistant.remove(entry)
+    ask_frigate("DELETE", f"users/{FRIGATE_ACCOUNT['username']}")

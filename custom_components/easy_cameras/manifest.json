@@ -3,7 +3,7 @@
   "name": "Easy Cameras",
   "codeowners": ["@KelianS"],
   "config_flow": true,
-  "dependencies": ["camera", "frontend", "http", "lovelace", "network", "onvif"],
+  "dependencies": ["camera", "frontend", "http", "network", "onvif", "websocket_api"],
   "documentation": "https://github.com/KelianS/ha-easy-cameras",
   "integration_type": "service",
   "iot_class": "local_polling",
