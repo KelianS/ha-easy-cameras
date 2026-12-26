@@ -43,10 +43,16 @@ from .const import (
     CONF_FRIGATE_IS_OURS,
     CONF_ONVIF,
     CONF_ONVIF_IS_OURS,
+    CONF_STREAMS,
     DOMAIN,
     CannotAdd,
 )
-from .discovery import FoundCamera, async_find_cameras, async_recognise_typed
+from .discovery import (
+    FoundCamera,
+    async_describe,
+    async_find_cameras,
+    async_recognise_typed,
+)
 
 CONF_AREA_ID = "area_id"
 CONF_CAMERA = "camera"
@@ -149,6 +155,7 @@ class CameraFlow(ConfigSubentryFlow):
     _search: asyncio.Task[list[FoundCamera]] | None = None
     _camera: FoundCamera
     _answers: dict[str, Any]
+    _described: dict[str, Any]
     _entry: ConfigEntry
     _entry_is_ours = False
     _closed = False
@@ -259,6 +266,16 @@ class CameraFlow(ConfigSubentryFlow):
             if self._entry.entry_id in self._added_entries():
                 return self.async_abort(reason="already_added")
             await onvif.async_check_picture(self.hass, self._entry)
+            # What was typed was tried only on a camera we added: for one that
+            # Home Assistant already had, the account it reads it with.
+            account = (
+                (user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
+                if self._entry_is_ours
+                else await onvif.async_account(self.hass, self._entry.entry_id)
+            )
+            self._described = await async_describe(
+                self._entry.data["host"], self._entry.data["port"], *account
+            )
         except CannotAdd as err:
             await self._async_undo()
             return self._ask_account(err.reason)
@@ -298,7 +315,9 @@ class CameraFlow(ConfigSubentryFlow):
                 self.hass,
                 server,
                 self._answers[CONF_NAME],
-                await onvif.async_streams(self._entry),
+                await onvif.async_streams(
+                    self.hass, self._entry.entry_id, self._described[CONF_STREAMS]
+                ),
             )
         except CannotAdd as err:
             if err.reason in frigate.KEPT_OUT:
@@ -349,7 +368,7 @@ class CameraFlow(ConfigSubentryFlow):
             CONF_ONVIF_IS_OURS: self._entry_is_ours,
             CONF_FRIGATE: frigate_camera,
             CONF_FRIGATE_IS_OURS: frigate_is_ours,
-        }
+        } | self._described
         name = self._answers[CONF_NAME]
         cameras.label(self.hass, data, name, area_id=self._answers.get(CONF_AREA_ID))
         self._entry_is_ours = False  # Confirmed: closing the dialog keeps it.

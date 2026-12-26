@@ -1,4 +1,4 @@
-"""Give a camera to Frigate, at the address its integration gave Home Assistant."""
+"""Give a camera to Frigate, at the address the camera gave for its video."""
 
 import asyncio
 from collections.abc import Callable, Mapping

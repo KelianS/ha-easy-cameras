@@ -1,5 +1,7 @@
 """Add a camera to Home Assistant by setting up the integrations it needs."""
 
+import asyncio
+from contextlib import suppress
 from dataclasses import dataclass
 
 from homeassistant.config_entries import (
@@ -17,11 +19,14 @@ from homeassistant.helpers.issue_registry import async_delete_issue
 from homeassistant.helpers.typing import ConfigType
 
 from . import page
-from .cameras import async_remove, async_send_to_frigate
-from .const import DOMAIN
+from .cameras import async_completed, async_remove, async_send_to_frigate
+from .const import CONF_STREAMS, DOMAIN, CannotAdd
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+
+# How long a camera that did not answer is left alone.
+ASK_AGAIN_SECONDS = 60
 
 
 @dataclass
@@ -66,7 +71,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     )
     entry.async_on_unload(entry.add_update_listener(_async_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # Once the rest is there, and without it waiting for a camera that is off.
+    entry.async_create_background_task(
+        hass, _async_complete(hass, entry), "Complete the cameras"
+    )
     return True
+
+
+async def _async_complete(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
+    """Ask the cameras an earlier version added what it did not keep of them."""
+    while missing := [
+        camera
+        for camera in entry.subentries.values()
+        if CONF_STREAMS not in camera.data
+    ]:
+        for camera in missing:
+            with suppress(CannotAdd):
+                hass.config_entries.async_update_subentry(
+                    entry, camera, data=await async_completed(hass, camera.data)
+                )
+        await asyncio.sleep(ASK_AGAIN_SECONDS)
 
 
 async def async_unload_entry(

@@ -146,7 +146,7 @@ class CamerasPage(LovelaceConfig):
 
     def _arrows(self, camera: ConfigSubentry) -> list[dict]:
         """Let the ONVIF integration turn the camera, when it can turn."""
-        if not onvif.can_turn(self.hass, camera.data[CONF_ONVIF]):
+        if not onvif.can_turn(self.hass, camera.data):
             return []
         target = onvif.camera_entity(self.hass, camera.data[CONF_ONVIF])
         return [

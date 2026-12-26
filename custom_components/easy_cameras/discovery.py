@@ -1,12 +1,14 @@
-"""Find the cameras of the network, and recognise them by what they answer."""
+"""Find the cameras of the network, recognise them and ask them what they show."""
 
 import asyncio
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from ipaddress import IPv4Network, ip_address
+from pathlib import Path
 import re
 import socket
+from typing import Any
 from urllib.parse import unquote, urlparse
 
 import aiohttp
@@ -14,12 +16,15 @@ from homeassistant.components import network
 from homeassistant.components.http import current_request
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+import onvif
+from onvif.exceptions import ONVIFError
 from wsdiscovery.discovery import ThreadedWSDiscovery
 from wsdiscovery.qname import QName
 from wsdiscovery.scope import Scope
 from yarl import URL
+from zeep.exceptions import Error as UnreadableAnswer
 
-from .const import LOGGER
+from .const import CONF_CAN_TURN, CONF_STREAMS, LOGGER, CannotAdd
 
 # ONVIF has no port of its own: these are the usual ones.
 ONVIF_PORTS = (80, 2020, 8000, 8080, 8899)
@@ -29,6 +34,8 @@ CONNECT_SECONDS = 1
 # As a network prefix: 254 addresses around each of ours, at most.
 WIDEST_SWEEP = 24
 ANSWER_SECONDS = 5
+# Several questions in a row, to a camera that may be slow.
+DESCRIBE_SECONDS = 30
 ANNOUNCE_SECONDS = 3
 CONNECTIONS_AT_ONCE = 200
 # Not a home network: Docker's and virtual machines' own, tunnels, mobile links.
@@ -36,6 +43,9 @@ NOT_HOME = re.compile(
     r"docker\w+|br-[0-9a-f]{12}|hassio|virbr\d+|podman\d+"
     r"|tun\d+|tap\d+|wg\d+|ppp\d+|wwan\d+|zt\w+"
 )
+
+# Under this width, Frigate has too little to recognise someone.
+SMALLEST_USEFUL_WIDTH = 640
 
 # The one question every ONVIF camera answers without a password.
 ASK_THE_TIME = (
@@ -102,6 +112,91 @@ async def async_recognise_typed(hass: HomeAssistant, typed: str) -> FoundCamera 
     if port and port != RTSP_PORT:
         return await async_recognise(hass, host, (port, *ONVIF_PORTS))
     return await async_recognise(hass, host)
+
+
+async def async_describe(
+    host: str, port: int, username: str | None, password: str | None
+) -> dict[str, Any]:
+    """Ask a camera, with its account, where its video is and whether it can turn.
+
+    With the library of Home Assistant's ONVIF integration, to read it the same way.
+    """
+    camera = onvif.ONVIFCamera(
+        host,
+        port,
+        username or "",
+        password or "",
+        str(Path(onvif.__file__).parent / "wsdl"),
+        no_cache=True,
+    )
+    try:
+        async with asyncio.timeout(DESCRIBE_SECONDS):
+            await camera.update_xaddrs()
+            media = await camera.create_media_service()
+            # The only video Home Assistant shows.
+            profiles = [
+                profile
+                for profile in await media.GetProfiles()
+                if (video := profile.VideoEncoderConfiguration)
+                and video.Encoding == "H264"
+            ]
+            if not profiles:
+                raise CannotAdd("cannot_connect")
+            by_width = sorted(profiles, key=_width)
+            largest = by_width[-1]
+            light = next(
+                profile
+                for profile in by_width
+                if profile is largest or _width(profile) >= SMALLEST_USEFUL_WIDTH
+            )
+            streams: dict[str, dict[str, Any]] = {}
+            for profile in (largest, light):
+                ask = media.create_type("GetStreamUri")
+                ask.ProfileToken = profile.token
+                ask.StreamSetup = {
+                    "Stream": "RTP-Unicast",
+                    "Transport": {"Protocol": "RTSP"},
+                }
+                # Never with an account, should the camera put one there.
+                where = URL((await media.GetStreamUri(ask)).Uri).with_user(None)
+                size = profile.VideoEncoderConfiguration.Resolution
+                streams.setdefault(
+                    str(where),
+                    {
+                        "address": str(where),
+                        "width": int(size.Width),
+                        "height": int(size.Height),
+                    },
+                )
+            # The first of the largest is the picture Home Assistant turns.
+            turned = max(profiles, key=_width).PTZConfiguration
+            can_turn = False
+            # A camera with nothing to turn it has no such service.
+            with suppress(ONVIFError):
+                camera.get_definition("ptz")
+                can_turn = (
+                    turned is not None
+                    and turned.DefaultContinuousPanTiltVelocitySpace is not None
+                )
+    except (
+        ONVIFError,
+        UnreadableAnswer,
+        aiohttp.ClientError,
+        TimeoutError,
+        ValueError,
+    ) as err:
+        # Not the error itself: nothing of the account must reach the log.
+        LOGGER.warning(
+            "The camera at %s did not say what it shows: %s", host, type(err).__name__
+        )
+        raise CannotAdd("cannot_connect") from err
+    finally:
+        await camera.close()
+    return {CONF_STREAMS: list(streams.values()), CONF_CAN_TURN: can_turn}
+
+
+def _width(profile: Any) -> int:
+    return int(profile.VideoEncoderConfiguration.Resolution.Width)
 
 
 async def _async_announced(hass: HomeAssistant) -> list[FoundCamera]:

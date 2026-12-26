@@ -26,9 +26,11 @@ from .const import (
     CONF_FRIGATE_IS_OURS,
     CONF_ONVIF,
     CONF_ONVIF_IS_OURS,
+    CONF_STREAMS,
     DOMAIN,
     CannotAdd,
 )
+from .discovery import async_describe, async_is_open
 
 
 def address(hass: HomeAssistant, data: Mapping[str, Any]) -> tuple[str, int] | None:
@@ -36,6 +38,22 @@ def address(hass: HomeAssistant, data: Mapping[str, Any]) -> tuple[str, int] | N
     if entry := hass.config_entries.async_get_entry(data[CONF_ONVIF]):
         return entry.data["host"], entry.data["port"]
     return None
+
+
+async def async_completed(
+    hass: HomeAssistant, data: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Return what is kept of a camera that answers.
+
+    With what a camera says of itself, asked now if an earlier version added it.
+    """
+    where = address(hass, data)
+    if where is None or not await async_is_open(*where):
+        raise CannotAdd("cannot_connect")
+    if CONF_STREAMS in data:
+        return dict(data)
+    account = await onvif.async_account(hass, data[CONF_ONVIF])
+    return dict(data) | await async_describe(*where, *account)
 
 
 def best_picture(
@@ -122,17 +140,16 @@ async def async_send_to_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None
         if camera.data[CONF_FRIGATE]:
             continue
         try:
-            source = hass.config_entries.async_get_entry(camera.data[CONF_ONVIF])
-            if source is None:
-                raise CannotAdd("cannot_connect")
-            name, is_ours = await frigate.async_add(
-                hass, server, camera.title, await onvif.async_streams(source)
+            data = await async_completed(hass, camera.data)
+            streams = await onvif.async_streams(
+                hass, data[CONF_ONVIF], data[CONF_STREAMS]
             )
+            name, is_ours = await frigate.async_add(hass, server, camera.title, streams)
         except CannotAdd as err:
             # The other cameras still go.
             failed = failed or (camera.title, err.reason)
             continue
-        data = camera.data | {CONF_FRIGATE: name, CONF_FRIGATE_IS_OURS: is_ours}
+        data |= {CONF_FRIGATE: name, CONF_FRIGATE_IS_OURS: is_ours}
         hass.config_entries.async_update_subentry(entry, camera, data=data)
         share(hass, data, camera.title)
     if failed:
