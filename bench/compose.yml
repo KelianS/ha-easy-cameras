@@ -71,6 +71,8 @@ services:
 
   camera-onvif: &onvif
     image: python:3.14-alpine
+    # Python alone does not hear the order to stop.
+    init: true
     attach: false
     network_mode: service:camera
     depends_on:
@@ -106,6 +108,8 @@ services:
   # A camera with no picture behind it.
   blind:
     image: python:3.14-alpine
+    # Python alone does not hear the order to stop.
+    init: true
     attach: false
     volumes:
       - ./camera:/camera:ro
