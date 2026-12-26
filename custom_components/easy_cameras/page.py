@@ -109,6 +109,7 @@ class CamerasPage(LovelaceConfig):
                 self.hass, camera.data, camera.subentry_id not in self._unwatched
             ),
             "name": camera.title,
+            "camera_view": "live",
             "show_state": False,
             "aspect_ratio": "16:9",
             "grid_options": {"columns": 12},
