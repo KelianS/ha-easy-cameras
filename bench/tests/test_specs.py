@@ -607,6 +607,13 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
             if state["attributes"].get("id") == "person"
         ]
 
+    def nobody() -> bool:
+        return [
+            state["state"]
+            for state in home_assistant.cameras(all_kinds=True)
+            if state["entity_id"] == "binary_sensor.front_door_person_occupancy"
+        ] == ["off"]
+
     automation = "config/automation/config/person"
     home_assistant.post(
         automation,
@@ -620,6 +627,9 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
     )
     try:
         assert wait_for(ran, "The automation") == [None]
+        # Frigate's integration starts again when a camera is added: what Frigate
+        # says before it listens again is lost.
+        wait_for(nobody, "Home Assistant hearing that Frigate sees nobody")
         # How many people Frigate sees: said once, to who listens.
         announce(PERSON.removesuffix("/snapshot"), b"1", kept=False)
         wait_for(lambda: ran()[0], "The automation running")
