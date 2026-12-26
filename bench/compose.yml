@@ -71,6 +71,8 @@ services:
 
   camera-onvif: &onvif
     image: python:3.14-alpine
+    # Python alone does not hear the order to stop.
+    init: true
     attach: false
     network_mode: service:camera
     depends_on:
@@ -106,6 +108,8 @@ services:
   # A camera with no picture behind it.
   blind:
     image: python:3.14-alpine
+    # Python alone does not hear the order to stop.
+    init: true
     attach: false
     volumes:
       - ./camera:/camera:ro
@@ -117,7 +121,7 @@ services:
 
   tests:
     build: tests
-    depends_on:
+    depends_on: &bench
       homeassistant:
         condition: service_healthy
       frigate:
@@ -130,6 +134,21 @@ services:
       PART: ${PART:-1/1}
     volumes:
       - ../specs:/specs:ro
+
+  # A real browser in place of the tests, to photograph the product.
+  screens:
+    build:
+      context: tests
+      dockerfile: screens.Dockerfile
+    profiles: [screens]
+    depends_on: *bench
+    # Where Home Assistant looks for the tests, which stand between it and Frigate.
+    networks:
+      default:
+        aliases: [tests]
+    volumes:
+      - ../specs:/specs:ro
+      - ../screens:/screens
 
   # The checks that need nothing running: style, and the rules of the repository.
   checks:
