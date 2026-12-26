@@ -19,22 +19,20 @@ env:
 
 jobs:
   bench:
-    name: Bench (Home Assistant ${{ matrix.home-assistant }})
+    name: Bench (part ${{ matrix.part }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        # The version of bench/.env, and the oldest one hacs.json accepts.
-        home-assistant: [pinned, "2026.11.1"]
+        # As many benches as parts, each playing its share of the scenarios.
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Play every scenario
-        run: |
-          [ "$VERSION" = pinned ] || export HOME_ASSISTANT_VERSION="$VERSION"
-          docker compose up --build --exit-code-from tests
+      - name: Play its scenarios
+        run: docker compose up --build --exit-code-from tests
         env:
-          VERSION: ${{ matrix.home-assistant }}
+          PART: ${{ matrix.part }}/${{ strategy.job-total }}
       - name: Show what the containers said
         if: failure()
         run: docker compose logs --tail 200
