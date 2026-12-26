@@ -3,6 +3,7 @@
 from collections.abc import Callable, Iterator
 import contextlib
 import json
+import os
 import re
 import socket
 import threading
@@ -258,6 +259,12 @@ def wait_for[T](find: Callable[[], T | None], what: str, seconds: int = 60) -> T
             return found
         time.sleep(1)
     pytest.fail(f"{what}: still nothing after {seconds} seconds")
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Keep one part of the tests, when several benches share them: PART=2/4."""
+    part, parts = map(int, os.environ.get("PART", "1/1").split("/"))
+    items[:] = items[part - 1 :: parts]
 
 
 @pytest.fixture(scope="session")

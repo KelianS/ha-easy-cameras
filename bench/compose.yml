@@ -127,6 +127,7 @@ services:
     environment:
       HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
       FRIGATE_VERSION: ${FRIGATE_VERSION}
+      PART: ${PART:-1/1}
     volumes:
       - ../specs:/specs:ro
 
