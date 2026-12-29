@@ -115,7 +115,8 @@ def told_how_to_add_the_page(home_assistant: HomeAssistant, dialog: Dialog) -> N
         ),
     ):
         assert "Settings > Dashboards" in text
-        assert "**Add dashboard**, pick **Easy Cameras**, then **Create**" in text
+        assert "pick **Easy Cameras** at the bottom, then **Create**" in text
+        assert "press **Add dashboard**" in text
         assert ' href="/config/lovelace/dashboards" ' in text.format(**links)
 
 

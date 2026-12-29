@@ -115,7 +115,7 @@
         "uninstalled": "Easy Cameras was uninstalled."
       },
       "create_entry": {
-        "add_page": "Your camera is ready. To see it, add the **Cameras** page to your menu, only once: {link}open Settings > Dashboards{end}, press **Add dashboard**, pick **Easy Cameras**, then **Create**."
+        "add_page": "Your camera is ready. To see it, add the **Cameras** page to your menu, only once: {link}open Settings > Dashboards{end}, press **Add dashboard**, pick **Easy Cameras** at the bottom, then **Create**."
       }
     }
   },
@@ -137,7 +137,7 @@
   "issues": {
     "add_page": {
       "title": "Add the Cameras page to your menu",
-      "description": "It shows all your cameras, live. {link}Open Settings > Dashboards{end}, press **Add dashboard**, pick **Easy Cameras**, then **Create**.\n\nThis notice goes away once you have opened the page."
+      "description": "It shows all your cameras, live. {link}Open Settings > Dashboards{end}, press **Add dashboard**, pick **Easy Cameras** at the bottom, then **Create**.\n\nThis notice goes away once you have opened the page."
     },
     "restart_frigate": {
       "title": "Restart Frigate for the camera {name}",

@@ -115,7 +115,7 @@
         "uninstalled": "Easy Cameras a été désinstallée."
       },
       "create_entry": {
-        "add_page": "Votre caméra est prête. Pour la voir, ajoutez la page **Caméras** à votre menu, une seule fois : {link}ouvrez Paramètres > Tableaux de bord{end}, appuyez sur **Ajouter un tableau de bord**, choisissez **Easy Cameras**, puis **Créer**."
+        "add_page": "Votre caméra est prête. Pour la voir, ajoutez la page **Caméras** à votre menu, une seule fois : {link}ouvrez Paramètres > Tableaux de bord{end}, appuyez sur **Ajouter un tableau de bord**, choisissez **Easy Cameras** tout en bas, puis **Créer**."
       }
     }
   },
@@ -137,7 +137,7 @@
   "issues": {
     "add_page": {
       "title": "Ajoutez la page Caméras à votre menu",
-      "description": "Elle montre toutes vos caméras, en direct. {link}Ouvrez Paramètres > Tableaux de bord{end}, appuyez sur **Ajouter un tableau de bord**, choisissez **Easy Cameras**, puis **Créer**.\n\nCette notification disparaît une fois la page ouverte."
+      "description": "Elle montre toutes vos caméras, en direct. {link}Ouvrez Paramètres > Tableaux de bord{end}, appuyez sur **Ajouter un tableau de bord**, choisissez **Easy Cameras** tout en bas, puis **Créer**.\n\nCette notification disparaît une fois la page ouverte."
     },
     "restart_frigate": {
       "title": "Redémarrez Frigate pour la caméra {name}",

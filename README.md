@@ -61,8 +61,9 @@ curl -L https://github.com/KelianS/ha-easy-cameras/archive/main.tar.gz |
 Restart Home Assistant, then go to **Settings > Devices & services > Add integration** and pick
 **Easy Cameras**.
 
-The **Cameras** page is yours to add, once: **Settings > Dashboards > Add dashboard**, pick
-**Easy Cameras**, then **Create**. It follows your cameras from then on.
+The **Cameras** page is yours to add, once: reload Home Assistant in your browser, then
+**Settings > Dashboards > Add dashboard**, pick **Easy Cameras**, then **Create**. It follows your
+cameras from then on.
 
 To update: the same command and a restart. Your cameras stay.
 
