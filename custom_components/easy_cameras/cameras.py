@@ -45,7 +45,7 @@ async def async_completed(
 ) -> dict[str, Any]:
     """Return what is kept of a camera that answers.
 
-    With what a camera says of itself, asked now if an earlier version added it.
+    With what it says of itself, asked now if it did not say or was never asked.
     """
     where = address(hass, data)
     if where is None or not await async_is_open(*where):
@@ -54,6 +54,31 @@ async def async_completed(
         return dict(data)
     account = await onvif.async_account(hass, data[CONF_ONVIF])
     return dict(data) | await async_describe(*where, *account)
+
+
+async def async_describe_all(hass: HomeAssistant) -> list[str]:
+    """Ask the cameras that did not say it what they show: return who still does not."""
+    silent = []
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        for camera in undescribed(entry):
+            try:
+                data = await async_completed(hass, camera.data)
+            except CannotAdd:
+                data = {}
+            if CONF_STREAMS in data:
+                hass.config_entries.async_update_subentry(entry, camera, data=data)
+            else:
+                silent.append(camera.title)
+    return silent
+
+
+def undescribed(entry: ConfigEntry) -> list[ConfigSubentry]:
+    """Return the cameras that did not say where their video is, or were not asked."""
+    return [
+        camera
+        for camera in entry.subentries.values()
+        if CONF_STREAMS not in camera.data
+    ]
 
 
 def best_picture(
@@ -78,7 +103,8 @@ def label(
         for device in dr.async_entries_for_config_entry(devices, data[CONF_ONVIF]):
             devices.async_update_device(device.id, name_by_user=name, **room)
         if entity := onvif.camera_entity(hass, data[CONF_ONVIF]):
-            er.async_get(hass).async_update_entity(entity, name=name)
+            # Home Assistant puts the device's name before it.
+            er.async_get(hass).async_update_entity(entity, name="")
     share(hass, data, name, **room)
 
 
@@ -95,6 +121,17 @@ def share(
         dr.async_get(hass).async_update_device(device, name_by_user=name, **room)
 
 
+def _show(hass: HomeAssistant, camera: ConfigSubentry) -> None:
+    """Show again a camera we hid behind Frigate's."""
+    if camera.data[CONF_ONVIF_IS_OURS]:
+        _hide(
+            hass,
+            camera.data[CONF_ONVIF],
+            from_=er.RegistryEntryHider.INTEGRATION,
+            to=None,
+        )
+
+
 def _hide(
     hass: HomeAssistant,
     entry_id: str,
@@ -108,13 +145,30 @@ def _hide(
         entities.async_update_entity(entity, hidden_by=to)
 
 
+def show_again(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Show all we hid, as Home Assistant's `switch_as_x` does when it leaves."""
+    for camera in entry.subentries.values():
+        _show(hass, camera)
+
+
+def name_once(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Take back the second name an earlier version gave to a camera."""
+    entities = er.async_get(hass)
+    for camera in entry.subentries.values():
+        if not camera.data[CONF_ONVIF_IS_OURS]:
+            continue
+        entity = onvif.camera_entity(hass, camera.data[CONF_ONVIF])
+        if entity and entities.async_get(entity).name == camera.title:
+            entities.async_update_entity(entity, name="")
+
+
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
     """Remove what we added for a camera, and nothing else."""
     async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera.subentry_id}")
     if camera.data[CONF_FRIGATE_IS_OURS] and (entry := frigate.connected(hass)):
         try:
             await frigate.async_remove(hass, entry, camera.data[CONF_FRIGATE])
-        except CannotAdd:
+        except CannotAdd as err:
             async_create_issue(
                 hass,
                 DOMAIN,
@@ -122,7 +176,7 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
                 is_fixable=False,
                 is_persistent=False,
                 severity=IssueSeverity.WARNING,
-                translation_key="still_in_frigate",
+                translation_key=frigate.told(err.reason, "still_in_frigate"),
                 translation_placeholders={
                     "name": camera.title,
                     "camera": camera.data[CONF_FRIGATE],
@@ -130,12 +184,7 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
             )
     if camera.data[CONF_ONVIF_IS_OURS]:
         # Home Assistant would hide it again, whoever adds it back.
-        _hide(
-            hass,
-            camera.data[CONF_ONVIF],
-            from_=er.RegistryEntryHider.INTEGRATION,
-            to=None,
-        )
+        _show(hass, camera)
         await async_remove_entry(hass, camera.data[CONF_ONVIF])
 
 
@@ -158,7 +207,7 @@ async def async_send_to_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None
         try:
             data = await async_completed(hass, camera.data)
             streams = await onvif.async_streams(
-                hass, data[CONF_ONVIF], data[CONF_STREAMS]
+                hass, data[CONF_ONVIF], data.get(CONF_STREAMS)
             )
             name, is_ours = await frigate.async_add(hass, server, camera.title, streams)
         except CannotAdd as err:

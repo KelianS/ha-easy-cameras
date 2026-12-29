@@ -30,10 +30,11 @@
       "frigate": "Frigate ne répond pas. Frigate tourne-t-il ?",
       "frigate_account": "Frigate demande un compte.",
       "frigate_certificate": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : décochez la vérification ci-dessous.",
-      "frigate_refused": "Frigate a refusé ce compte. Vérifiez le nom d'utilisateur et le mot de passe, et qu'il est administrateur."
+      "frigate_refused": "Frigate a refusé ce compte. Vérifiez le nom d'utilisateur et le mot de passe, et que ce compte est administrateur.",
+      "frigate_behind_another": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer."
     },
     "abort": {
-      "reauth_successful": "Frigate a pris le compte."
+      "reauth_successful": "Frigate a accepté le compte."
     }
   },
   "config_subentries": {
@@ -83,7 +84,8 @@
           "data": {
             "username": "Nom d'utilisateur",
             "password": "Mot de passe",
-            "verify_ssl": "Vérifier le certificat de Frigate"
+            "verify_ssl": "Vérifier le certificat de Frigate",
+            "without_frigate": "Continuer sans Frigate"
           }
         },
         "frigate_failed": {
@@ -107,8 +109,9 @@
         "onvif_error": "L'intégration ONVIF de Home Assistant n'arrive pas à lire ce que répond cette caméra. Easy Cameras ne sait pas encore l'ajouter.",
         "frigate_account": "Frigate demande un compte.",
         "frigate_certificate": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : décochez la vérification ci-dessous.",
-        "frigate_refused": "Frigate a refusé ce compte. Vérifiez le nom d'utilisateur et le mot de passe, et qu'il est administrateur.",
-        "frigate": "Frigate ne répond pas. Frigate tourne-t-il ?"
+        "frigate_refused": "Frigate a refusé ce compte. Vérifiez le nom d'utilisateur et le mot de passe, et que ce compte est administrateur.",
+        "frigate": "Frigate ne répond pas. Frigate tourne-t-il ?",
+        "frigate_behind_another": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer."
       },
       "abort": {
         "already_added": "Cette caméra est déjà dans Easy Cameras.",
@@ -146,6 +149,28 @@
     "still_in_frigate": {
       "title": "Frigate a toujours la caméra {name}",
       "description": "Frigate n'a pas répondu quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
+    },
+    "ask_cameras": {
+      "title": "Easy Cameras a une question pour {names}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Demander maintenant ?",
+            "description": "Easy Cameras ne sait pas encore si cette caméra peut tourner, ni où est sa vidéo légère pour Frigate : {names}. Vérifiez qu'elle est allumée, puis validez : Easy Cameras lui demande une seule fois."
+          }
+        },
+        "abort": {
+          "no_answer": "Pas de réponse de {names}. L'image marche toujours. Vous pourrez réessayer quand vous voulez."
+        }
+      }
+    },
+    "frigate_kept_out": {
+      "title": "Frigate a toujours la caméra {name}",
+      "description": "Frigate a demandé à Easy Cameras de se connecter quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
+    },
+    "frigate_behind_another": {
+      "title": "Frigate a toujours la caméra {name}",
+      "description": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer. Retirez la caméra `{camera}` dans Frigate."
     }
   },
   "selector": {
@@ -160,7 +185,7 @@
       "message": "Frigate n'est pas connecté à Home Assistant."
     },
     "not_running": {
-      "message": "Easy Cameras ne tourne pas."
+      "message": "Easy Cameras n'est pas démarré."
     },
     "not_sent_frigate": {
       "message": "Frigate n'a pas pris la caméra {name}. Frigate tourne-t-il ?"
@@ -173,6 +198,12 @@
     },
     "not_sent_cannot_connect": {
       "message": "La caméra {name} ne répond pas. Allumez-la, puis réessayez."
+    },
+    "frigate_behind_another": {
+      "message": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer."
+    },
+    "not_administrator": {
+      "message": "Frigate doit d'abord être réglé pour enregistrer la caméra {name}. Demandez à un administrateur de Home Assistant d'activer l'enregistrement une première fois."
     }
   },
   "services": {

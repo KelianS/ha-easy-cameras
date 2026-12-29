@@ -130,29 +130,40 @@ def can_turn(hass: HomeAssistant, data: Mapping[str, Any]) -> bool:
 async def async_account(
     hass: HomeAssistant, entry_id: str
 ) -> tuple[str | None, str | None]:
-    """Return the account Home Assistant reads a camera with, if it needs one.
+    """Return the account Home Assistant reads a camera with, if it needs one."""
+    video = await _async_video(hass, entry_id)
+    return video.user, video.password
 
-    As the address of its video tells it to anyone in Home Assistant.
-    """
+
+async def _async_video(hass: HomeAssistant, entry_id: str) -> URL:
+    """Return the video Home Assistant reads: where the camera is today."""
     camera = camera_entity(hass, entry_id) or ""
     try:
         video = URL(await async_get_stream_source(hass, camera) or "")
     except Exception as err:  # noqa: BLE001 Another integration's code.
         raise CannotAdd("cannot_connect") from err
-    return video.user, video.password
+    if not video.host:
+        raise CannotAdd("cannot_connect")
+    return video
 
 
 async def async_streams(
-    hass: HomeAssistant, entry_id: str, kept: list[Mapping[str, Any]]
+    hass: HomeAssistant, entry_id: str, kept: list[Mapping[str, Any]] | None
 ) -> list[str]:
     """Return where a camera sends its largest picture, then a light one.
 
-    With its account, which only Home Assistant keeps.
+    Only the largest for a camera that did not say. With its account and the address
+    it has today, which only Home Assistant follows.
     """
-    username, password = await async_account(hass, entry_id)
-    streams = [URL(stream["address"]) for stream in kept]
-    if username:
-        streams = [
-            stream.with_user(username).with_password(password) for stream in streams
-        ]
-    return [str(stream) for stream in streams]
+    video = await _async_video(hass, entry_id)
+    if kept is None:
+        return [str(video)]
+    return [
+        str(
+            URL(stream["address"])
+            .with_host(video.host)
+            .with_user(video.user)
+            .with_password(video.password)
+        )
+        for stream in kept
+    ]

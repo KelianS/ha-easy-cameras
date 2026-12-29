@@ -24,7 +24,7 @@ from wsdiscovery.scope import Scope
 from yarl import URL
 from zeep.exceptions import Error as UnreadableAnswer
 
-from .const import CONF_CAN_TURN, CONF_STREAMS, LOGGER, CannotAdd
+from .const import CONF_CAN_TURN, CONF_STREAMS, LOGGER
 
 # ONVIF has no port of its own: these are the usual ones.
 ONVIF_PORTS = (80, 2020, 8000, 8080, 8899)
@@ -120,6 +120,7 @@ async def async_describe(
     """Ask a camera, with its account, where its video is and whether it can turn.
 
     With the library of Home Assistant's ONVIF integration, to read it the same way.
+    Return nothing for a camera that does not say: Home Assistant shows it all the same.
     """
     camera = onvif.ONVIFCamera(
         host,
@@ -141,7 +142,7 @@ async def async_describe(
                 and video.Encoding == "H264"
             ]
             if not profiles:
-                raise CannotAdd("cannot_connect")
+                return {}
             by_width = sorted(profiles, key=_width)
             largest = by_width[-1]
             light = next(
@@ -149,7 +150,7 @@ async def async_describe(
                 for profile in by_width
                 if profile is largest or _width(profile) >= SMALLEST_USEFUL_WIDTH
             )
-            streams: dict[str, dict[str, Any]] = {}
+            streams = []
             for profile in (largest, light):
                 ask = media.create_type("GetStreamUri")
                 ask.ProfileToken = profile.token
@@ -159,15 +160,8 @@ async def async_describe(
                 }
                 # Never with an account, should the camera put one there.
                 where = URL((await media.GetStreamUri(ask)).Uri).with_user(None)
-                size = profile.VideoEncoderConfiguration.Resolution
-                streams.setdefault(
-                    str(where),
-                    {
-                        "address": str(where),
-                        "width": int(size.Width),
-                        "height": int(size.Height),
-                    },
-                )
+                if (stream := {"address": str(where)}) not in streams:
+                    streams.append(stream)
             # The first of the largest is the picture Home Assistant turns.
             turned = max(profiles, key=_width).PTZConfiguration
             can_turn = False
@@ -189,10 +183,10 @@ async def async_describe(
         LOGGER.warning(
             "The camera at %s did not say what it shows: %s", host, type(err).__name__
         )
-        raise CannotAdd("cannot_connect") from err
+        return {}
     finally:
         await camera.close()
-    return {CONF_STREAMS: list(streams.values()), CONF_CAN_TURN: can_turn}
+    return {CONF_STREAMS: streams, CONF_CAN_TURN: can_turn}
 
 
 def _width(profile: Any) -> int:

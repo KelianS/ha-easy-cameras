@@ -1,7 +1,5 @@
 """Add a camera to Home Assistant by setting up the integrations it needs."""
 
-import asyncio
-from contextlib import suppress
 from dataclasses import dataclass
 
 from homeassistant.config_entries import (
@@ -15,19 +13,29 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.issue_registry import async_delete_issue
+from homeassistant.helpers.issue_registry import (
+    IssueSeverity,
+    async_create_issue,
+    async_delete_issue,
+)
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
 from . import page
-from .cameras import async_completed, async_remove, async_send_to_frigate
-from .const import CONF_STREAMS, DOMAIN, CannotAdd
+from .cameras import (
+    async_remove,
+    async_send_to_frigate,
+    name_once,
+    show_again,
+    undescribed,
+)
+from .const import DOMAIN
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
-# How long a camera that did not answer is left alone.
-ASK_AGAIN_SECONDS = 60
+# The notice that is there while a camera did not say what it shows.
+ASK_CAMERAS = "ask_cameras"
 
 
 @dataclass
@@ -60,9 +68,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 async def async_migrate_entry(
     hass: HomeAssistant, entry: EasyCamerasConfigEntry
 ) -> bool:
-    """Tell who had the page in the menu by itself how to add it."""
+    """Tell who had the page in the menu by itself how to add it, and name once."""
     if entry.minor_version < 2:
         page.async_tell(hass)
+        name_once(hass, entry)
         hass.config_entries.async_update_entry(entry, minor_version=2)
     return True
 
@@ -85,26 +94,27 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     # The page is made of these.
     running.page.async_refresh()
-    # Once the rest is there, and without it waiting for a camera that is off.
-    entry.async_create_background_task(
-        hass, _async_complete(hass, entry), "Complete the cameras"
-    )
+    _tell_what_is_missing(hass, entry)
     return True
 
 
-async def _async_complete(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
-    """Ask the cameras an earlier version added what it did not keep of them."""
-    while missing := [
-        camera
-        for camera in entry.subentries.values()
-        if CONF_STREAMS not in camera.data
-    ]:
-        for camera in missing:
-            with suppress(CannotAdd):
-                hass.config_entries.async_update_subentry(
-                    entry, camera, data=await async_completed(hass, camera.data)
-                )
-        await asyncio.sleep(ASK_AGAIN_SECONDS)
+@callback
+def _tell_what_is_missing(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
+    """Offer to ask the cameras that did not say what they show: never by ourselves."""
+    if missing := undescribed(entry):
+        async_create_issue(
+            hass,
+            DOMAIN,
+            ASK_CAMERAS,
+            is_fixable=True,
+            severity=IssueSeverity.WARNING,
+            translation_key=ASK_CAMERAS,
+            translation_placeholders={
+                "names": ", ".join(camera.title for camera in missing)
+            },
+        )
+    else:
+        async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
 
 
 async def async_unload_entry(
@@ -119,9 +129,11 @@ async def async_unload_entry(
 async def async_remove_entry(
     hass: HomeAssistant, entry: EasyCamerasConfigEntry
 ) -> None:
-    """Take back the page, and the notices that only Easy Cameras would have."""
+    """Take back the page, our notices, and what we hid."""
     page.async_withdraw(hass)
+    show_again(hass, entry)
     async_delete_issue(hass, DOMAIN, page.ADD_PAGE)
+    async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
     for camera in entry.subentries:
         async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera}")
 

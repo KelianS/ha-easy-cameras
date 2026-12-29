@@ -10,7 +10,8 @@ CONF_ONVIF = "onvif"
 CONF_ONVIF_IS_OURS = "onvif_is_ours"
 CONF_FRIGATE = "frigate"
 CONF_FRIGATE_IS_OURS = "frigate_is_ours"
-# What the camera said of itself when it was added: nothing of its account.
+# What the camera said of itself: the addresses of its video, without the account
+# that can stand before the @.
 CONF_STREAMS = "streams"
 CONF_CAN_TURN = "can_turn"
 

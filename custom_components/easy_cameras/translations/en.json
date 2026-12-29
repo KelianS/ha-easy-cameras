@@ -30,10 +30,11 @@
       "frigate": "Frigate does not answer. Is Frigate running?",
       "frigate_account": "Frigate asks for an account.",
       "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: untick the check below.",
-      "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's."
+      "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
+      "frigate_behind_another": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
     },
     "abort": {
-      "reauth_successful": "Frigate took the account."
+      "reauth_successful": "Frigate accepted the account."
     }
   },
   "config_subentries": {
@@ -83,7 +84,8 @@
           "data": {
             "username": "Username",
             "password": "Password",
-            "verify_ssl": "Check Frigate's certificate"
+            "verify_ssl": "Check Frigate's certificate",
+            "without_frigate": "Go on without Frigate"
           }
         },
         "frigate_failed": {
@@ -108,7 +110,8 @@
         "frigate_account": "Frigate asks for an account.",
         "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: untick the check below.",
         "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
-        "frigate": "Frigate does not answer. Is Frigate running?"
+        "frigate": "Frigate does not answer. Is Frigate running?",
+        "frigate_behind_another": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
       },
       "abort": {
         "already_added": "This camera is already in Easy Cameras.",
@@ -146,6 +149,28 @@
     "still_in_frigate": {
       "title": "Frigate still has the camera {name}",
       "description": "Frigate did not answer when you removed it. Remove the camera `{camera}` in Frigate."
+    },
+    "ask_cameras": {
+      "title": "Easy Cameras has a question for {names}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Ask now?",
+            "description": "Easy Cameras does not know yet whether this camera can turn, nor where its light video for Frigate is: {names}. Make sure it is on, then submit: Easy Cameras asks it once."
+          }
+        },
+        "abort": {
+          "no_answer": "No answer from {names}. The picture still works. You can try again when you like."
+        }
+      }
+    },
+    "frigate_kept_out": {
+      "title": "Frigate still has the camera {name}",
+      "description": "Frigate asked Easy Cameras to sign in when you removed it. Remove the camera `{camera}` in Frigate."
+    },
+    "frigate_behind_another": {
+      "title": "Frigate still has the camera {name}",
+      "description": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it. Remove the camera `{camera}` in Frigate."
     }
   },
   "selector": {
@@ -173,6 +198,12 @@
     },
     "not_sent_cannot_connect": {
       "message": "The camera {name} does not answer. Switch it on, then try again."
+    },
+    "frigate_behind_another": {
+      "message": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
+    },
+    "not_administrator": {
+      "message": "Frigate must first be set to record the camera {name}. Ask an administrator of Home Assistant to switch the recording on once."
     }
   },
   "services": {
