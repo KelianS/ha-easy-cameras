@@ -25,7 +25,7 @@ import pytest
 from test_specs import ACCOUNT, frigate_is_connected, installed, people_seen
 
 SCREENS = Path("/screens")
-PHONE = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2}
+PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
 
 # What moves between two runs of the same code. Beside each picture, the same without them
 # tells whether the screen changed: `<screen>.still.png`.
@@ -40,6 +40,11 @@ SHOWS = """all => all.length > 0 && all.every(
     one => (one.currentTime ?? one.naturalWidth ?? 1) > 0
 )"""
 
+# How much of a dialog is out of sight: it scrolls inside itself.
+CUT = """all => Math.max(0, ...all.map(one =>
+    getComputedStyle(one).overflowY == "auto" ? one.scrollHeight - one.clientHeight : 0
+))"""
+
 
 def still(page: Page, **kept: Any) -> bytes:
     """Photograph the screen without what moves."""
@@ -49,11 +54,15 @@ def still(page: Page, **kept: Any) -> bytes:
 def shoot(page: Page, screen: str, *there: str) -> None:
     """Photograph a screen once it shows `there` and stands still."""
     page.mouse.move(0, 0)
+    page.set_viewport_size(PHONE["viewport"])
     wait_for(
         lambda: all(page.locator(one).evaluate_all(SHOWS) for one in there), screen
     )
 
     def stands_still() -> bool:
+        cut = page.locator("ha-dialog *").evaluate_all(CUT)
+        height = page.viewport_size["height"] + cut
+        page.set_viewport_size(PHONE["viewport"] | {"height": height})
         before = still(page)
         time.sleep(1)
         return before == still(page)
@@ -100,12 +109,16 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     """Take every screen, in the order the user meets them: one `shoot` each."""
     home_assistant.ask("config/core/update", language=language)
     installed(home_assistant)
-    texts = home_assistant.ask(
-        "frontend/get_translations",
-        language=language,
-        category="config_subentries",
-        integration=["easy_cameras"],
-    )["resources"]
+    texts = {
+        key: text
+        for category in ("common", "config_subentries")
+        for key, text in home_assistant.ask(
+            "frontend/get_translations",
+            language=language,
+            category=category,
+            integration=["easy_cameras"],
+        )["resources"].items()
+    }
     dialog = "component.easy_cameras.config_subentries.camera"
     signed_in = {
         "hassUrl": HOME_ASSISTANT,
@@ -139,6 +152,8 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
 
     page.get_by_text("Tapo C200").click()
     page.keyboard.press("Enter")
+    shoot(page, f"{language}/account", "input[name=password]")
+
     for field, value in ({"name": name} | ACCOUNT).items():
         page.locator(f"input[name={field}]").fill(value)
     page.keyboard.press("Enter")
@@ -150,6 +165,9 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     shoot(page, f"{language}/no-frigate", "video")
 
     frigate_is_connected(home_assistant, frigate_line)
+    offer = texts["component.easy_cameras.common.send_to_frigate"]
+    shoot(page, f"{language}/frigate", "video", f"text={offer}")
+
     home_assistant.post("services/easy_cameras/send_to_frigate", {})
     [camera] = frigate_cameras()
     # No person walks by a test pattern: Frigate is told that it saw one.
