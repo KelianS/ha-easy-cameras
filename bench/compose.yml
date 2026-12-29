@@ -1,5 +1,6 @@
 # Home Assistant, Frigate and a simulated camera, started from scratch on every run.
-# The commands are in Taskfile.yml.
+# The commands are in Taskfile.yml. Each service is asked every second whether it is ready:
+# what waits for it starts at once.
 name: easy-cameras-bench
 
 services:
@@ -40,6 +41,7 @@ services:
       test: curl --fail --silent http://localhost:8123/manifest.json
       interval: 2s
       start_period: 3m
+      start_interval: 1s
 
   frigate:
     image: ghcr.io/blakeblackshear/frigate:${FRIGATE_VERSION}
@@ -57,6 +59,10 @@ services:
       - ./frigate/config.yml:/config.yml:ro
     # Easy Cameras changes this file: it works on a copy.
     entrypoint: sh -c "cp /config.yml /config/config.yml && exec /init"
+    # The image's own check, asked more often while Frigate starts.
+    healthcheck:
+      start_period: 5m
+      start_interval: 1s
 
   mosquitto:
     image: eclipse-mosquitto:2.1.4-alpine
@@ -74,6 +80,7 @@ services:
       test: ffprobe -v error -rtsp_transport tcp rtsp://fixture-user:fixture-pass@localhost:554/stream1
       interval: 2s
       start_period: 30s
+      start_interval: 1s
 
   camera-onvif: &onvif
     image: python:3.14-alpine
@@ -91,6 +98,7 @@ services:
       test: nc -z 127.0.0.1 9999
       interval: 2s
       start_period: 10s
+      start_interval: 1s
 
   # It does not announce itself, takes any password, and gives its addresses without a host.
   v380:
@@ -102,6 +110,7 @@ services:
       test: ffprobe -v error -rtsp_transport tcp rtsp://localhost:554/live/ch00_1
       interval: 2s
       start_period: 30s
+      start_interval: 1s
 
   v380-onvif:
     <<: *onvif
@@ -122,6 +131,7 @@ services:
       test: nc -z 127.0.0.1 9999
       interval: 2s
       start_period: 10s
+      start_interval: 1s
     command: python -u /camera/onvif_server.py /camera/recordings/tapo-c200 --quiet
 
   tests:
