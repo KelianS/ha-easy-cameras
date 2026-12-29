@@ -204,6 +204,9 @@ Feature: Frigate, for those who use it
     When I switch it on
     Then Frigate records "Front door" when it sees a person
     And I am told to restart Frigate to keep photos of people
+    When I let Easy Cameras restart Frigate
+    Then Frigate records "Front door" when it sees a person, and keeps a photo
+    And I am no longer told to restart it
 
   Scenario: A camera sent to Frigate before, and someone who is not an administrator
     Given Frigate has "Front door" from Easy Cameras, without recording
