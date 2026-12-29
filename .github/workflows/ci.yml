@@ -45,8 +45,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Style and rules of the repository
         run: docker compose run --rm --build checks
-      - name: Hassfest
-        run: docker compose run --rm hassfest
+
+  hassfest:
+    name: Hassfest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # 2026-11-23
 
   hacs:
     name: HACS
@@ -57,5 +63,3 @@ jobs:
         with:
           category: integration
           comment: false
-          # Needed only to enter the catalogue: topics on the GitHub repository.
-          ignore: topics
