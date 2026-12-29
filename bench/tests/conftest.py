@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 import contextlib
+from itertools import zip_longest
 import json
 import os
 import re
@@ -430,7 +431,15 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         loads[lightest] += 3 if item.name in LONG else 1
         if lightest == part - 1:
             kept.add(item)
-    items[:] = [item for item in items if item in kept]
+    # Frigate is slow to forget the cameras of a scenario: where the part allows, one that
+    # gives it none comes between two that do, those of frigate.feature.
+    gives, others = [], []
+    for item in items:
+        if item in kept:
+            # pytest-bdd documents a scenario with the file it comes from.
+            of_frigate = "/frigate.feature:" in str(item.function.__doc__)
+            (gives if of_frigate else others).append(item)
+    items[:] = [item for two in zip_longest(gives, others) for item in two if item]
 
 
 def _signed_in(code: str) -> HomeAssistant:
