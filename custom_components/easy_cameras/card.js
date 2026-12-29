@@ -1,5 +1,5 @@
 // One camera: its live picture, what turns it, and what Frigate kept of it.
-// Home Assistant plays the live picture, and draws the icons and the switch.
+// Home Assistant plays the live picture, and draws the icons.
 //
 //   type: custom:easy-cameras-camera
 //   entity: camera.front_door
@@ -138,6 +138,26 @@ const STYLE = `
   .down { bottom: 2px; left: 54px }
   .left { left: 2px; top: 54px }
   .right { right: 2px; top: 54px }
+
+  .switch {
+    display: flex; align-items: center; gap: 16px; text-align: start;
+    min-height: 64px; padding: 0 16px; border-radius: 16px;
+    background: var(--surface); font-weight: 500;
+  }
+  .switch .icon { flex: none; color: var(--quiet) }
+  .switch:disabled { opacity: .5; cursor: default }
+  .track {
+    flex: none; box-sizing: border-box; width: 46px; height: 28px; padding: 4px;
+    margin-inline-start: auto; border-radius: 14px;
+    background: color-mix(in srgb, var(--primary-text-color) 26%, var(--surface));
+  }
+  .track::after {
+    content: ""; display: block; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; transition: transform .15s;
+  }
+  [aria-checked=true] .track { background: var(--primary-color) }
+  [aria-checked=true] .track::after { transform: translateX(18px) }
+  [aria-checked=true] .track:dir(rtl)::after { transform: translateX(-18px) }
 
   h3 { margin: 0 0 8px 4px; font-size: 13px; font-weight: 500; color: var(--quiet) }
   h3::first-letter, b span::first-letter { text-transform: uppercase }
@@ -429,12 +449,8 @@ class Camera extends HTMLElement {
 
     const { recording, kept, offer } = this.about;
     this.pad = this.turns && this.arrows();
-    this.controls = make(
-      "div",
-      { className: "panel" },
-      this.pad,
-      recording && this.recordingSwitch(recording),
-    );
+    this.switch = recording && this.recordingSwitch(recording);
+    this.controls = make("div", { className: "panel" }, this.pad, this.switch);
     this.gone = make("p", { textContent: this.word("controls_back") });
     this.note = make("p", { textContent: this.word("recording_off") });
     this.list = make("div", { className: "panel" }, ...this.offered());
@@ -497,21 +513,28 @@ class Camera extends HTMLElement {
     );
   }
 
+  // It stays where it was pressed until Home Assistant answers.
   recordingSwitch(entity) {
-    return this.native(
-      this.helpers.createCardElement({
-        type: "entities",
-        entities: [
-          {
-            entity,
-            name: this.word("recording"),
-            icon: "mdi:record-rec",
-            tap_action: NOTHING,
-            hold_action: NOTHING,
-          },
-        ],
-      }),
+    const press = async () => {
+      if (button.isAsked) return;
+      button.isAsked = true;
+      const isOn = button.ariaChecked !== "true";
+      button.ariaChecked = String(isOn);
+      const what = isOn ? "turn_on" : "turn_off";
+      await this._hass
+        .callService("switch", what, {}, { entity_id: entity })
+        .catch(() => {}); // Home Assistant said why.
+      button.isAsked = false;
+      this.follow();
+    };
+    const button = make(
+      "button",
+      { className: "switch", role: "switch", onclick: press },
+      this.icon("record-rec"),
+      make("span", { textContent: this.word("recording") }),
+      make("span", { className: "track" }),
     );
+    return button;
   }
 
   // Why there is nothing to see again, and for who can change it, how.
@@ -576,6 +599,10 @@ class Camera extends HTMLElement {
       pictures.find((entity) => entity && isThere(entity));
     this.controls.hidden = !picture;
     this.gone.hidden = !!picture;
+    if (this.switch && !this.switch.isAsked) {
+      this.switch.ariaChecked = String(state(recording) === "on");
+      this.switch.disabled = !isThere(recording);
+    }
     this.note.hidden = !picture || state(recording) !== "off";
     if (picture !== this.picture) {
       // From Frigate's picture to the camera's own, one looks at the same place.
