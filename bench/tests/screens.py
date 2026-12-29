@@ -155,10 +155,11 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     offer = home_assistant.texts("common", language)["send_to_frigate"]
     shoot(page, f"{language}/frigate", "video", f"text={offer}")
 
-    home_assistant.post(
-        "services/easy_cameras/send_to_frigate", {"looks_for": ["person"]}
-    )
-    [camera] = frigate_cameras()
+    page.get_by_text(offer).click()
+    page.get_by_role("checkbox").first.check()
+    shoot(page, f"{language}/looks-for", "dialog[open]")
+    page.locator("dialog [type=submit]").click()
+    [camera] = wait_for(frigate_cameras, "The camera in Frigate")
     # Nothing walks by a test pattern: Frigate is told what it saw.
     for seen in ("car", "cat"):
         ask_frigate("POST", f"events/{camera}/{seen}/create", json={"duration": 1})
