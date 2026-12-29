@@ -29,6 +29,7 @@ from test_specs import (
     choose,
     frigate_already_has_it,
     frigate_is_connected,
+    frigate_said_it_sees_nothing,
     frigates_file,
     glance,
     heard_of_the_camera,
@@ -505,6 +506,7 @@ def test_automation_should_start_once_when_another_kind_joins(
         before, since = last(), before
         return before != since
 
+    frigate_said_it_sees_nothing()
     wait_for(lambda: all(is_counted(kind, 0) for kind in counts), "Nothing seen")
     home_assistant.post(
         "config/automation/config/seen_any",

@@ -930,6 +930,16 @@ def shows_how_long_ago(
     wait_for(says_when, "The last time")
 
 
+def frigate_said_it_sees_nothing() -> None:
+    """Wait until Frigate has counted: its first look says zero, once, for each kind."""
+
+    def looked() -> float:
+        cameras = ask_frigate("GET", "stats")["cameras"]
+        return cameras.get("front_door", {}).get("process_fps", 0)
+
+    wait_for(looked, "Frigate looking at the camera")
+
+
 @then(
     'I can start an automation with "Something is seen", for "Front door", '
     "and for cars only"
@@ -1000,6 +1010,7 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
     try:
         wait_for(lambda: ran() == dict.fromkeys(automations), "The automations")
         wait_for(listens, "Frigate's integration listening")
+        frigate_said_it_sees_nothing()
         sees("person", all_kinds=1)
         wait_for(
             lambda: ran()["seen_camera"] and ran()["seen_device"], "Those for anything"
