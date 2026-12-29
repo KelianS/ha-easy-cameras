@@ -1,14 +1,16 @@
-"""When each camera last saw a person: by Frigate's clock, not by its photo's."""
+"""When each camera last saw a person, and that the Cameras page changed."""
 
 from datetime import timedelta
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
 
-from . import frigate
+from . import frigate, page
 from .const import CONF_FRIGATE, CannotAdd
 
 SCAN_INTERVAL = timedelta(seconds=30)
@@ -19,33 +21,57 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Offer it for every camera Frigate has."""
+    """Watch the page, and every camera Frigate has."""
+    async_add_entities([PageChanges(entry)])
     for camera in entry.subentries.values():
         if camera.data[CONF_FRIGATE]:
             async_add_entities(
-                [LastPerson(entry, camera)],
+                [LastPerson(camera)],
                 update_before_add=True,
                 config_subentry_id=camera.subentry_id,
             )
 
 
+class PageChanges(SensorEntity):
+    """What the Cameras pages already open watch, to show the new cards."""
+
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_entity_registry_visible_default = False
+    _attr_has_entity_name = True
+    _attr_native_value = 0
+    _attr_should_poll = False
+    _attr_translation_key = "page_changes"
+
+    def __init__(self, entry: ConfigEntry) -> None:
+        """Be the only one of Easy Cameras itself."""
+        self._attr_unique_id = entry.entry_id
+
+    async def async_added_to_hass(self) -> None:
+        """Count the changes."""
+
+        @callback
+        def count() -> None:
+            self._attr_native_value += 1
+            self.async_write_ha_state()
+
+        self.async_on_remove(async_dispatcher_connect(self.hass, page.CHANGED, count))
+
+
 class LastPerson(SensorEntity):
-    """The time Frigate gives to the last person it saw on the camera."""
+    """When a camera last saw a person: by Frigate's clock, not by its photo's."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_has_entity_name = True
     _attr_translation_key = "last_person"
 
-    def __init__(self, entry: ConfigEntry, camera: ConfigSubentry) -> None:
-        """Keep the camera, whose name tells the sensors apart, and its page."""
+    def __init__(self, camera: ConfigSubentry) -> None:
+        """Keep the camera, whose name tells the sensors apart."""
         self._camera = camera
-        self._page = entry.runtime_data.page
         self._attr_unique_id = camera.subentry_id
         self._attr_translation_placeholders = {"name": camera.title}
 
     async def async_added_to_hass(self) -> None:
-        """Come on the page, and ask Frigate again as soon as there is news."""
-        self._page.async_refresh()
+        """Ask Frigate again as soon as there is news."""
 
         @callback
         def ask_again(*_: object) -> None:

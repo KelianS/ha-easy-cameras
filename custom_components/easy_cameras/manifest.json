@@ -1,13 +1,16 @@
 {
   "domain": "easy_cameras",
   "name": "Easy Cameras",
+  "categories": ["security_safety.cameras"],
   "codeowners": ["@KelianS"],
   "config_flow": true,
-  "dependencies": ["camera", "frontend", "http", "lovelace", "network", "onvif"],
+  "connectivity": ["network"],
+  "dependencies": ["camera", "frontend", "http", "network", "repairs", "websocket_api"],
   "documentation": "https://github.com/KelianS/ha-easy-cameras",
   "integration_type": "service",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/KelianS/ha-easy-cameras/issues",
+  "requirements": ["onvif-zeep-async>=4.3.0", "WSDiscovery>=2.1.2"],
   "single_config_entry": true,
   "version": "0.1.0"
 }

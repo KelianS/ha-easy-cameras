@@ -50,8 +50,7 @@ class Recording(SwitchEntity):
         self._attr_translation_placeholders = {"name": camera.title}
 
     async def async_added_to_hass(self) -> None:
-        """Come on the page, and ask Frigate again as soon as it is there."""
-        self._page.async_refresh()
+        """Ask Frigate again as soon as it is there."""
         self.async_on_remove(
             frigate.async_when_started(
                 self.hass, lambda: self.async_schedule_update_ha_state(True)
@@ -61,7 +60,9 @@ class Recording(SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Record, and say so when Frigate only half does until it restarts."""
         # Said before the rest: what was written stays, even if the rest fails.
-        if started := await self._async_ask(frigate.async_keep):
+        if started := await self._async_ask(
+            frigate.async_keep, is_admin=await self._async_by_an_administrator()
+        ):
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
@@ -74,6 +75,13 @@ class Recording(SwitchEntity):
                 translation_placeholders={"name": self._camera.title},
             )
         await self._async_ask(frigate.async_record, on=True)
+
+    async def _async_by_an_administrator(self) -> bool:
+        """Whether who pressed may change Frigate's settings: an automation may."""
+        if self._context is None or self._context.user_id is None:
+            return True
+        user = await self.hass.auth.async_get_user(self._context.user_id)
+        return user is not None and user.is_admin
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Stop Frigate from looking at the camera: nothing of it is kept."""
@@ -95,6 +103,9 @@ class Recording(SwitchEntity):
         except CannotAdd:
             self._attr_available = False
             return
+        if not self._attr_available:
+            # Frigate is back, and said where its clips are.
+            self._page.async_refresh()
         self._attr_available = True
         self._page.async_watched(self._camera, watched)
 
@@ -109,6 +120,6 @@ class Recording(SwitchEntity):
         except CannotAdd as err:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
-                translation_key="recording_not_changed",
+                translation_key=frigate.told(err.reason, "recording_not_changed"),
                 translation_placeholders={"name": self._camera.title},
             ) from err

@@ -1,10 +1,11 @@
 """Fill in Home Assistant's own ONVIF integration for the user."""
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
 
-from homeassistant.components.camera import async_get_image
+from homeassistant.components.camera import async_get_image, async_get_stream_source
 from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
@@ -12,15 +13,12 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from yarl import URL
 
-from .const import LOGGER, CannotAdd
+from .const import CONF_CAN_TURN, CONF_ONVIF, LOGGER, CannotAdd
 from .discovery import FoundCamera
 
 ONVIF = "onvif"
 START_SECONDS = 30
 PICTURE_SECONDS = 20
-
-# Under this width, Frigate has too little to recognise someone.
-SMALLEST_USEFUL_WIDTH = 640
 
 
 async def async_add(
@@ -118,46 +116,54 @@ def camera_entity(hass: HomeAssistant, entry_id: str) -> str | None:
     )
 
 
-def can_turn(hass: HomeAssistant, entry_id: str) -> bool:
-    """Whether the camera said that its largest picture can be turned."""
-    entry = hass.config_entries.async_get_entry(entry_id)
-    camera = camera_entity(hass, entry_id)
-    if not entry or entry.state is not ConfigEntryState.LOADED or not camera:
-        return False
-    token = er.async_get(hass).async_get(camera).unique_id.rpartition("#")[2]
-    # The ONVIF integration's own memory, which may change: then, no arrows.
+def can_turn(hass: HomeAssistant, data: Mapping[str, Any]) -> bool:
+    """Whether the camera said that it can turn, and the ONVIF integration listens."""
+    entry = hass.config_entries.async_get_entry(data[CONF_ONVIF])
+    return bool(
+        data.get(CONF_CAN_TURN)
+        and entry
+        and entry.state is ConfigEntryState.LOADED
+        and camera_entity(hass, entry.entry_id)
+    )
+
+
+async def async_account(
+    hass: HomeAssistant, entry_id: str
+) -> tuple[str | None, str | None]:
+    """Return the account Home Assistant reads a camera with, if it needs one."""
+    video = await _async_video(hass, entry_id)
+    return video.user, video.password
+
+
+async def _async_video(hass: HomeAssistant, entry_id: str) -> URL:
+    """Return the video Home Assistant reads: where the camera is today."""
+    camera = camera_entity(hass, entry_id) or ""
     try:
-        return any(
-            profile.token == token and bool(profile.ptz and profile.ptz.continuous)
-            for profile in entry.runtime_data.profiles
-        )
-    except AttributeError, TypeError:
-        LOGGER.warning("The ONVIF integration no longer says which cameras can turn")
-        return False
-
-
-async def async_streams(entry: ConfigEntry) -> list[str]:
-    """Return where the camera sends its largest picture, then a light one."""
-    if entry.state is not ConfigEntryState.LOADED or not entry.runtime_data.profiles:
+        video = URL(await async_get_stream_source(hass, camera) or "")
+    except Exception as err:  # noqa: BLE001 Another integration's code.
+        raise CannotAdd("cannot_connect") from err
+    if not video.host:
         raise CannotAdd("cannot_connect")
-    device = entry.runtime_data
-    by_width = sorted(
-        device.profiles, key=lambda profile: profile.video.resolution.width
-    )
-    largest = by_width[-1]
-    light = next(
-        profile
-        for profile in by_width
-        if profile is largest or profile.video.resolution.width >= SMALLEST_USEFUL_WIDTH
-    )
-    streams = []
-    for profile in (largest, light):
-        try:
-            stream = URL(await device.async_get_stream_uri(profile))
-        except Exception as err:  # noqa: BLE001 Another integration's code.
-            raise CannotAdd("cannot_connect") from err
-        if device.username:
-            stream = stream.with_user(device.username).with_password(device.password)
-        if str(stream) not in streams:
-            streams.append(str(stream))
-    return streams
+    return video
+
+
+async def async_streams(
+    hass: HomeAssistant, entry_id: str, kept: list[Mapping[str, Any]] | None
+) -> list[str]:
+    """Return where a camera sends its largest picture, then a light one.
+
+    Only the largest for a camera that did not say. With its account and the address
+    it has today, which only Home Assistant follows.
+    """
+    video = await _async_video(hass, entry_id)
+    if kept is None:
+        return [str(video)]
+    return [
+        str(
+            URL(stream["address"])
+            .with_host(video.host)
+            .with_user(video.user)
+            .with_password(video.password)
+        )
+        for stream in kept
+    ]

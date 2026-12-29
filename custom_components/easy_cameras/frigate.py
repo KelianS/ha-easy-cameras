@@ -1,30 +1,50 @@
-"""Give a camera to Frigate, through the integration that already knows it."""
+"""Give a camera to Frigate, at the address the camera gave for its video."""
 
-from collections.abc import Callable
+import asyncio
+from collections.abc import Callable, Mapping
 from contextlib import suppress
+from dataclasses import dataclass, field
 from datetime import datetime
+from http import HTTPStatus
 import logging
 import re
 from typing import Any
 from urllib.parse import quote
 
-from aiohttp import ClientTimeout
+from aiohttp import (
+    ClientConnectorCertificateError,
+    ClientError,
+    ClientResponse,
+    ClientSession,
+    ClientTimeout,
+    DummyCookieJar,
+)
+from aiohttp.hdrs import WWW_AUTHENTICATE
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
     ConfigEntry,
     ConfigEntryChange,
     ConfigEntryState,
 )
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.const import (
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    CONF_VERIFY_SSL,
+    EVENT_HOMEASSISTANT_CLOSE,
+)
+from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.aiohttp_client import async_create_clientsession
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.util import slugify
 from homeassistant.util.dt import utc_from_timestamp
+from homeassistant.util.hass_dict import HassKey
 from yarl import URL
 
-from .const import LOGGER, CannotAdd
+from .const import CONF_FRIGATE_ACCOUNT, DOMAIN, LOGGER, CannotAdd
 
 FRIGATE = "frigate"
 
@@ -33,6 +53,47 @@ ANSWER_SECONDS = 60
 
 # Frigate answers from a copy that can be 5 seconds old, unless asked this way.
 FRESH = {"X-Cache-Bypass": "1"}
+COPY_SECONDS = 5
+JSON = "application/json"
+
+NO_ACCOUNT = {CONF_USERNAME: "", CONF_PASSWORD: "", CONF_VERIFY_SSL: True}
+
+# Why Frigate keeps us out, until the user signs in to it in our own form.
+KEPT_OUT = ("frigate_account", "frigate_certificate", "frigate_refused")
+
+# Why it does whatever the user types: a proxy asks for an account of its own.
+BEHIND_ANOTHER = "frigate_behind_another"
+
+NOT_ADMINISTRATOR = "not_administrator"
+
+
+def told(reason: str, otherwise: str) -> str:
+    """Return what tells the user why Frigate did not do what a press asked."""
+    if reason in KEPT_OUT:
+        return "frigate_kept_out"
+    return reason if reason in (BEHIND_ANOTHER, NOT_ADMINISTRATOR) else otherwise
+
+
+@dataclass
+class _Line:
+    """Our own connection to Frigate, which shares nothing with its integration."""
+
+    session: ClientSession
+    signing_in: asyncio.Lock = field(default_factory=asyncio.Lock)
+    changing: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The reload of its integration that waits, until when, and whether Frigate's
+    # figures were up to date when last seen.
+    reload: asyncio.Task[None] | None = None
+    deadline: float = 0
+    settled: bool = True
+    showing: asyncio.Lock = field(default_factory=asyncio.Lock)
+    account: Mapping[str, Any] | None = None
+    token: str | None = None
+    refused: Mapping[str, Any] | None = None
+    clips_under: str | None = None
+
+
+LINE: HassKey[_Line] = HassKey(DOMAIN)
 
 
 def connected(hass: HomeAssistant) -> ConfigEntry | None:
@@ -70,7 +131,7 @@ async def async_add(
     hass: HomeAssistant, entry: ConfigEntry, name: str, streams: list[str]
 ) -> tuple[str, bool]:
     """Add a camera, and return its name in Frigate with whether it is new there."""
-    config = await _async_ask(hass, entry, "get", "config")
+    config = await _async_config(hass, entry)
     if known := _known_as(config, URL(streams[0]).host or ""):
         return known, False
 
@@ -116,13 +177,13 @@ async def async_add(
     with suppress(CannotAdd):
         for kept in ("enabled", "recordings", "snapshots"):
             await _async_set(hass, entry, camera, kept, on=True)
-    await hass.config_entries.async_reload(entry.entry_id)
+    await asyncio.shield(_show_change(hass))
     return camera, True
 
 
 async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> None:
     """Remove a camera. Frigate keeps its recordings as long as it is set to."""
-    config = await _async_ask(hass, entry, "get", "config")
+    config = await _async_config(hass, entry)
     if camera not in config["cameras"]:
         return
     relays = [
@@ -140,33 +201,110 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
             "go2rtc": {"streams": dict.fromkeys(relays, "")},
         },
     )
+    _line(hass).settled = False
     await _async_forget_relays(hass, entry, relays)
-    await hass.config_entries.async_reload(entry.entry_id)
+    # Nobody waits for it: the camera is gone.
+    _show_change(hass)
+
+
+@callback
+def _show_change(hass: HomeAssistant) -> asyncio.Task[None]:
+    """Have Frigate's integration list its cameras again: it only does as it starts.
+
+    Only once Frigate took or lost a camera of ours, because the user said so. All
+    that changes while the reload waits is shown by that one.
+    """
+    line = _line(hass)
+    line.deadline = hass.loop.time() + ANSWER_SECONDS
+    if line.reload is None:
+        line.reload = hass.async_create_background_task(
+            _async_show_changes(hass),
+            f"{DOMAIN} shows the cameras of Frigate",
+            eager_start=False,
+        )
+    return line.reload
+
+
+async def _async_show_changes(hass: HomeAssistant) -> None:
+    """Reload Frigate's integration, once its figures have no camera Frigate lost.
+
+    Before, it would start without the sensors of every camera.
+    """
+    line = _line(hass)
+    while entry := connected(hass):
+        async with line.changing:
+            forgotten = await _async_forgot_the_lost(hass, entry, line.deadline)
+            is_late = hass.loop.time() >= line.deadline
+            if is_late or (forgotten and line.settled):
+                line.reload, line.settled = None, True
+                if not forgotten:
+                    LOGGER.warning(
+                        "Frigate did not say in time that it forgot a camera: if "
+                        "sensors are missing, reload its integration"
+                    )
+                await _async_reload(hass, entry)
+                return
+            line.settled = forgotten
+        # Its integration may be given a copy of the figures from before.
+        await asyncio.sleep(COPY_SECONDS if forgotten else 1)
+    line.reload, line.settled = None, True
+
+
+async def _async_forgot_the_lost(
+    hass: HomeAssistant, entry: ConfigEntry, deadline: float
+) -> bool:
+    """Whether Frigate says that its figures, made every 15 seconds, are up to date."""
+    try:
+        async with asyncio.timeout_at(deadline):
+            stats = await _async_ask(hass, entry, "get", "stats", quietly=True)
+            config = await _async_config(hass, entry, quietly=True)
+            return stats["cameras"].keys() <= config["cameras"].keys()
+    except CannotAdd, KeyError, TimeoutError:
+        return False
+
+
+async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    async with _line(hass).showing:
+        try:
+            await hass.services.async_call(
+                HOMEASSISTANT_DOMAIN,
+                "reload_config_entry",
+                {"entry_id": entry.entry_id},
+                blocking=True,
+            )
+        except (HomeAssistantError, ValueError) as err:
+            LOGGER.warning(
+                "Home Assistant did not reload Frigate's integration (%s): reload it "
+                "to see the cameras Frigate has now",
+                type(err).__name__,
+            )
 
 
 async def async_watches(
     hass: HomeAssistant, entry: ConfigEntry, camera: str
 ) -> tuple[bool, bool]:
     """Return whether Frigate looks at a camera, and whether it records it."""
-    config = await _async_ask(hass, entry, "get", "config", quietly=True)
+    config = await _async_config(hass, entry, quietly=True)
     if (found := config["cameras"].get(camera)) is None:
         raise CannotAdd("frigate")
     return found["enabled"], found["enabled"] and found["record"]["enabled"]
 
 
 async def async_keep(
-    hass: HomeAssistant, entry: ConfigEntry, camera: str
+    hass: HomeAssistant, entry: ConfigEntry, camera: str, is_admin: bool
 ) -> int | None:
     """Write that Frigate keeps what a camera sees: our first version did not.
 
     Return when Frigate started, if it must start again to keep photos and clips.
     """
-    config = await _async_ask(hass, entry, "get", "config")
+    config = await _async_config(hass, entry)
     if (found := config["cameras"].get(camera)) is None:
         raise CannotAdd("frigate")
     # Frigate refuses to record without.
     if found["record"]["enabled_in_config"]:
         return None
+    if not is_admin:
+        raise CannotAdd(NOT_ADMINISTRATOR)
     started = await async_started(hass, entry)
     # The recording last: if anything fails before, the next press starts again.
     for kept in ("snapshots", "record"):
@@ -259,12 +397,8 @@ def _entity(hass: HomeAssistant, kind: str, name: str) -> str | None:
 
 def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return where Home Assistant lists the clips Frigate keeps of a camera."""
-    if entry.state is not ConfigEntryState.LOADED:
-        return None
-    try:
-        server = hass.data[FRIGATE][entry.entry_id]["config"]["mqtt"]["client_id"]
-    except KeyError, TypeError:
-        LOGGER.warning("Frigate's integration no longer says where its clips are")
+    server = _line(hass).clips_under
+    if entry.state is not ConfigEntryState.LOADED or server is None:
         return None
     # Frigate's integration reads there a name, two dates, then the camera.
     media = (
@@ -275,13 +409,21 @@ def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
 
 def device_id(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return Frigate's device for a camera."""
+    device = _device(hass, entry, f"{entry.entry_id}:{camera}")
+    return device.id if device else None
+
+
+def _device(
+    hass: HomeAssistant, entry: ConfigEntry, name: str
+) -> dr.DeviceEntry | None:
+    """Find a device of Frigate's integration, by the name it gives it for good."""
     return next(
         (
-            device.id
+            device
             for device in dr.async_entries_for_config_entry(
                 dr.async_get(hass), entry.entry_id
             )
-            if (FRIGATE, f"{entry.entry_id}:{camera}") in device.identifiers
+            if (FRIGATE, name) in device.identifiers
         ),
         None,
     )
@@ -316,9 +458,11 @@ async def _async_change(
     hass: HomeAssistant, entry: ConfigEntry, topic: str, changes: dict[str, Any]
 ) -> None:
     """Change Frigate's configuration, before its integration reads it again."""
-    await _async_write(hass, entry, topic, changes)
-    # Renew that copy.
-    await _async_ask(hass, entry, "get", "config")
+    # Not between a look at Frigate's figures and the reload that follows.
+    async with _line(hass).changing:
+        await _async_write(hass, entry, topic, changes)
+        # Renew that copy.
+        await _async_config(hass, entry)
 
 
 async def _async_write(
@@ -357,6 +501,91 @@ async def _async_forget_relays(
             LOGGER.debug("Frigate still relays %s until it restarts", relay)
 
 
+async def async_check(
+    hass: HomeAssistant, entry: ConfigEntry, account: Mapping[str, Any]
+) -> None:
+    """Make sure Frigate lets an account change its cameras, before we keep it."""
+    who = await _async_ask(hass, entry, "get", "profile", typed=account)
+    if who.get("role") != "admin":
+        raise CannotAdd("frigate_refused")
+
+
+async def _async_config(
+    hass: HomeAssistant, entry: ConfigEntry, quietly: bool = False
+) -> dict[str, Any]:
+    """Read Frigate's settings, and the name its integration lists its clips under."""
+    config = await _async_ask(hass, entry, "get", "config", quietly=quietly)
+    _line(hass).clips_under = config["mqtt"]["client_id"]
+    return config
+
+
+@callback
+def _line(hass: HomeAssistant) -> _Line:
+    if LINE not in hass.data:
+        # Home Assistant's shared one would send along the pass Frigate gave to its
+        # integration: it keeps what a site hands out, for whoever asks that site.
+        session = async_create_clientsession(
+            hass, auto_cleanup=False, cookie_jar=DummyCookieJar()
+        )
+
+        @callback
+        def close(_: Event) -> None:
+            session.detach()
+
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_CLOSE, close)
+        hass.data[LINE] = _Line(session)
+    return hass.data[LINE]
+
+
+async def _async_token(
+    line: _Line,
+    server: URL,
+    account: Mapping[str, Any],
+    ended: str | None,
+    typed: bool,
+) -> str | None:
+    """Return the pass Frigate gives to who signs in, a new one if the last ended."""
+    if not account[CONF_USERNAME]:
+        return None
+    async with line.signing_in:
+        if line.account != account or line.token == ended:
+            # Frigate may lock who insists: only the user tries the same again.
+            if account == line.refused and not typed:
+                raise CannotAdd("frigate_refused")
+            async with line.session.post(
+                server / "api" / "login",
+                json={
+                    "user": account[CONF_USERNAME],
+                    "password": account[CONF_PASSWORD],
+                },
+                ssl=account[CONF_VERIFY_SSL],
+                timeout=ClientTimeout(total=ANSWER_SECONDS),
+            ) as answer:
+                if answer.status == HTTPStatus.UNAUTHORIZED:
+                    # Frigate says why in its own way, a proxy in another.
+                    if _asks_for_another(answer) or answer.content_type != JSON:
+                        raise CannotAdd(BEHIND_ANOTHER)
+                    line.token, line.refused = None, dict(account)
+                    raise CannotAdd("frigate_refused")
+                answer.raise_for_status()
+                line.token = answer.cookies["frigate_token"].value
+                line.account, line.refused = dict(account), None
+        return line.token
+
+
+def _asks_for_another(answer: ClientResponse) -> bool:
+    """Whether the account asked for is a proxy's: Frigate never asks this way."""
+    return WWW_AUTHENTICATE in answer.headers
+
+
+def _address(hass: HomeAssistant, entry: ConfigEntry) -> URL:
+    """Return where Frigate is, as its integration shows it on its device."""
+    device = _device(hass, entry, entry.entry_id)
+    if device is None or device.configuration_url is None:
+        raise CannotAdd("frigate")
+    return URL(device.configuration_url)
+
+
 async def _async_ask(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -364,31 +593,60 @@ async def _async_ask(
     path: str,
     body: dict[str, Any] | None = None,
     quietly: bool = False,
+    typed: Mapping[str, Any] | None = None,
     **query: str,
 ) -> Any:
-    """Ask Frigate, signed in the way its integration is.
+    """Ask Frigate, signed in with the account the user gave us, or just typed.
 
-    A stream's address holds the camera's password: nothing of the request or of
-    its failure is logged, but what was asked: quietly when it is asked often.
+    A stream's address holds the camera's password, and signing in Frigate's:
+    nothing of the request or of its failure is logged, but what was asked: quietly
+    when it is asked often.
     """
+    async with _line(hass).showing:
+        # Not while its integration starts again because of us.
+        pass
     if entry.state is not ConfigEntryState.LOADED:
         raise CannotAdd("frigate")
+    ours = hass.config_entries.async_entries(DOMAIN)
+    account = typed or next(
+        (kept for our in ours if (kept := our.data.get(CONF_FRIGATE_ACCOUNT))),
+        NO_ACCOUNT,
+    )
+    line, token = _line(hass), None
     try:
-        client = hass.data[FRIGATE][entry.entry_id]["client"]
-        async with async_get_clientsession(hass).request(
-            method,
-            URL(entry.data["url"]) / "api" / path,
-            params=query,
-            json=body,
-            headers=await client.get_auth_headers() | FRESH,
-            ssl=client.validate_ssl,
-            timeout=ClientTimeout(total=ANSWER_SECONDS),
-        ) as answer:
-            if answer.ok:
-                return await answer.json()
-            failure = f"answered {answer.status}"
-    except Exception as err:  # noqa: BLE001 Another integration's code is in there.
-        failure = type(err).__name__
+        server = _address(hass, entry)
+        # Frigate's pass lasts a day: when it has ended, once more with a new one.
+        for _ in range(2):
+            reason = "frigate"
+            token = await _async_token(line, server, account, token, bool(typed))
+            async with line.session.request(
+                method,
+                server / "api" / path,
+                params=query,
+                json=body,
+                headers=FRESH | ({"Authorization": f"Bearer {token}"} if token else {}),
+                ssl=account[CONF_VERIFY_SSL],
+                timeout=ClientTimeout(total=ANSWER_SECONDS),
+            ) as answer:
+                if answer.ok:
+                    return await answer.json()
+                failure = f"answered {answer.status}"
+                if answer.status == HTTPStatus.FORBIDDEN:
+                    reason = "frigate_refused"
+                if answer.status != HTTPStatus.UNAUTHORIZED:
+                    break
+                if _asks_for_another(answer):
+                    reason = BEHIND_ANOTHER
+                    break
+                reason = "frigate_refused" if token else "frigate_account"
+                if not token:
+                    break
+    except CannotAdd as err:
+        reason = failure = err.reason
+    except ClientConnectorCertificateError:
+        reason, failure = "frigate_certificate", "certificate not trusted"
+    except (ClientError, TimeoutError, KeyError, ValueError) as err:
+        reason, failure = "frigate", type(err).__name__
     LOGGER.log(
         logging.DEBUG if quietly else logging.WARNING,
         "Frigate did not take %s %s: %s",
@@ -396,4 +654,7 @@ async def _async_ask(
         path,
         failure,
     )
-    raise CannotAdd("frigate")
+    if reason in KEPT_OUT and typed is None:
+        for our in ours:
+            our.async_start_reauth(hass, data={"reason": reason})
+    raise CannotAdd(reason)

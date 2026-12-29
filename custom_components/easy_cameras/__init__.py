@@ -13,15 +13,29 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from homeassistant.helpers.issue_registry import async_delete_issue
+from homeassistant.helpers.issue_registry import (
+    IssueSeverity,
+    async_create_issue,
+    async_delete_issue,
+)
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
 from . import page
-from .cameras import async_remove, async_send_to_frigate
+from .cameras import (
+    async_remove,
+    async_send_to_frigate,
+    name_once,
+    show_again,
+    undescribed,
+)
 from .const import DOMAIN
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
+
+# The notice that is there while a camera did not say what it shows.
+ASK_CAMERAS = "ask_cameras"
 
 
 @dataclass
@@ -36,7 +50,8 @@ type EasyCamerasConfigEntry = ConfigEntry[Running]
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
-    """Offer the action behind the page's Frigate button."""
+    """Serve the page, and offer the action behind its Frigate button."""
+    await page.async_setup(hass)
 
     async def send_to_frigate(call: ServiceCall) -> None:
         entries = hass.config_entries.async_loaded_entries(DOMAIN)
@@ -46,13 +61,24 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         await async_send_to_frigate(hass, entries[0])
 
-    hass.services.async_register(DOMAIN, "send_to_frigate", send_to_frigate)
+    async_register_admin_service(hass, DOMAIN, "send_to_frigate", send_to_frigate)
+    return True
+
+
+async def async_migrate_entry(
+    hass: HomeAssistant, entry: EasyCamerasConfigEntry
+) -> bool:
+    """Tell who had the page in the menu by itself how to add it, and name once."""
+    if entry.minor_version < 2:
+        page.async_tell(hass)
+        name_once(hass, entry)
+        hass.config_entries.async_update_entry(entry, minor_version=2)
     return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> bool:
     """Set up Easy Cameras."""
-    running = Running(await page.async_show(hass, entry), dict(entry.subentries))
+    running = Running(await page.async_offer(hass, entry), dict(entry.subentries))
     entry.runtime_data = running
 
     @callback
@@ -66,21 +92,48 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     )
     entry.async_on_unload(entry.add_update_listener(_async_updated))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    # The page is made of these.
+    running.page.async_refresh()
+    _tell_what_is_missing(hass, entry)
     return True
+
+
+@callback
+def _tell_what_is_missing(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
+    """Offer to ask the cameras that did not say what they show: never by ourselves."""
+    if missing := undescribed(entry):
+        async_create_issue(
+            hass,
+            DOMAIN,
+            ASK_CAMERAS,
+            is_fixable=True,
+            severity=IssueSeverity.WARNING,
+            translation_key=ASK_CAMERAS,
+            translation_placeholders={
+                "names": ", ".join(camera.title for camera in missing)
+            },
+        )
+    else:
+        async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
 
 
 async def async_unload_entry(
     hass: HomeAssistant, entry: EasyCamerasConfigEntry
 ) -> bool:
     """Unload Easy Cameras. The cameras stay: they work without it."""
-    page.async_hide(hass)
+    if entry.disabled_by:
+        page.async_withdraw(hass)
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
 async def async_remove_entry(
     hass: HomeAssistant, entry: EasyCamerasConfigEntry
 ) -> None:
-    """Take back the notices that only Easy Cameras would have."""
+    """Take back the page, our notices, and what we hid."""
+    page.async_withdraw(hass)
+    show_again(hass, entry)
+    async_delete_issue(hass, DOMAIN, page.ADD_PAGE)
+    async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
     for camera in entry.subentries:
         async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera}")
 

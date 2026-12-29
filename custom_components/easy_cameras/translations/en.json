@@ -6,6 +6,7 @@
     "off": "Does not answer. Is it switched on, and on the network?",
     "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will send your cameras to Frigate.",
     "last_person": "Last person",
+    "page": "All your cameras on one page",
     "recording": "Recording",
     "send_to_frigate": "Send my cameras to Frigate"
   },
@@ -14,7 +15,35 @@
       "user": {
         "title": "Easy Cameras",
         "description": "Install Easy Cameras, then look for your cameras?"
+      },
+      "frigate_account": {
+        "title": "Sign in to Frigate",
+        "description": "Frigate asks for an account: the one you open it with. It must be an administrator's.",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "verify_ssl": "Check Frigate's certificate"
+        }
+      },
+      "frigate_certificate": {
+        "title": "Sign in to Frigate",
+        "description": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.\n\nUse the account you open Frigate with. It must be an administrator's.",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "verify_ssl": "Check Frigate's certificate"
+        }
       }
+    },
+    "error": {
+      "frigate": "Frigate does not answer. Is Frigate running?",
+      "frigate_account": "Frigate asks for an account.",
+      "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.",
+      "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
+      "frigate_behind_another": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
+    },
+    "abort": {
+      "reauth_successful": "Frigate accepted the account."
     }
   },
   "config_subentries": {
@@ -58,6 +87,36 @@
             "other": "No, pick another one"
           }
         },
+        "frigate_account": {
+          "title": "Sign in to Frigate",
+          "description": "Frigate asks for an account: the one you open it with. It must be an administrator's.",
+          "data": {
+            "username": "Username",
+            "password": "Password",
+            "verify_ssl": "Check Frigate's certificate",
+            "without_frigate": "Go on without Frigate"
+          }
+        },
+        "frigate_certificate": {
+          "title": "Sign in to Frigate",
+          "description": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.\n\nUse the account you open Frigate with. It must be an administrator's.",
+          "data": {
+            "username": "Username",
+            "password": "Password",
+            "verify_ssl": "Check Frigate's certificate",
+            "without_frigate": "Go on without Frigate"
+          }
+        },
+        "frigate_behind_another": {
+          "title": "Sign in to Frigate",
+          "description": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it.",
+          "data": {
+            "username": "Username",
+            "password": "Password",
+            "verify_ssl": "Check Frigate's certificate",
+            "without_frigate": "Go on without Frigate"
+          }
+        },
         "frigate_failed": {
           "title": "Frigate did not take the camera",
           "description": "It works in Home Assistant. Without Frigate, there is no recording or detection.",
@@ -76,11 +135,19 @@
         "not_supported": "This camera does not speak ONVIF. Easy Cameras cannot add it yet.",
         "nothing_found": "No camera found. Check that it is on and on the same network, or type its address.",
         "unexpected": "Home Assistant's ONVIF integration answered something unexpected. The camera was not added.",
-        "onvif_error": "Home Assistant's ONVIF integration cannot read what this camera answers. Easy Cameras cannot add it yet."
+        "onvif_error": "Home Assistant's ONVIF integration cannot read what this camera answers. Easy Cameras cannot add it yet.",
+        "frigate_account": "Frigate asks for an account.",
+        "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.",
+        "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
+        "frigate": "Frigate does not answer. Is Frigate running?",
+        "frigate_behind_another": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
       },
       "abort": {
         "already_added": "This camera is already in Easy Cameras.",
         "uninstalled": "Easy Cameras was uninstalled."
+      },
+      "create_entry": {
+        "add_page": "Your camera is ready. To see it, add the **Cameras** page to your menu, only once: {link}open Settings > Dashboards{end}, press **Add dashboard**, pick **Easy Cameras** at the bottom, then **Create**."
       }
     }
   },
@@ -88,6 +155,9 @@
     "sensor": {
       "last_person": {
         "name": "{name} Last person"
+      },
+      "page_changes": {
+        "name": "Changes of the Cameras page"
       }
     },
     "switch": {
@@ -97,6 +167,10 @@
     }
   },
   "issues": {
+    "add_page": {
+      "title": "Add the Cameras page to your menu",
+      "description": "It shows all your cameras, live. {link}Open Settings > Dashboards{end}, press **Add dashboard**, pick **Easy Cameras** at the bottom, then **Create**.\n\nThis notice goes away once you have opened the page."
+    },
     "restart_frigate": {
       "title": "Restart Frigate for the camera {name}",
       "description": "Frigate now records the camera {name}. It will keep photos and clips of the people it sees only after it restarts."
@@ -104,6 +178,28 @@
     "still_in_frigate": {
       "title": "Frigate still has the camera {name}",
       "description": "Frigate did not answer when you removed it. Remove the camera `{camera}` in Frigate."
+    },
+    "ask_cameras": {
+      "title": "Easy Cameras has a question for {names}",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Ask now?",
+            "description": "{names}: Easy Cameras wants to know whether to show arrows to turn, and which video to give Frigate. Check that everything is switched on, then submit."
+          }
+        },
+        "abort": {
+          "no_answer": "{names}: no answer. The picture still works. You can try again when you like."
+        }
+      }
+    },
+    "frigate_kept_out": {
+      "title": "Frigate still has the camera {name}",
+      "description": "Frigate asked Easy Cameras to sign in when you removed it. Remove the camera `{camera}` in Frigate."
+    },
+    "frigate_behind_another": {
+      "title": "Frigate still has the camera {name}",
+      "description": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it. Remove the camera `{camera}` in Frigate."
     }
   },
   "selector": {
@@ -123,11 +219,20 @@
     "not_sent_frigate": {
       "message": "Frigate did not take the camera {name}. Is Frigate running?"
     },
+    "frigate_kept_out": {
+      "message": "Frigate asks Easy Cameras to sign in. Do it in Settings, Devices & services, Easy Cameras, then try again."
+    },
     "recording_not_changed": {
       "message": "Frigate did not change the recording of the camera {name}. Is Frigate running?"
     },
     "not_sent_cannot_connect": {
       "message": "The camera {name} does not answer. Switch it on, then try again."
+    },
+    "frigate_behind_another": {
+      "message": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
+    },
+    "not_administrator": {
+      "message": "Frigate must first be set to record the camera {name}. Ask an administrator of Home Assistant to switch the recording on once."
     }
   },
   "services": {

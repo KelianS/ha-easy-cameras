@@ -2,6 +2,7 @@ Feature: Add a camera
 
   Background:
     Given Easy Cameras is installed
+    And the Cameras page is in my menu
 
   Scenario: Found on the network
     When I add a camera
@@ -10,6 +11,7 @@ Feature: Add a camera
     Then I see its picture
     When I say it is the right one
     Then "Front door" is on the Cameras page
+    And Home Assistant calls it "Front door"
     And its live video plays
 
   Scenario: A camera that does not announce itself
@@ -85,3 +87,10 @@ Feature: Add a camera
     Then the Cameras page offers to send my cameras to Frigate
     When I accept
     Then Frigate looks for people in the small picture of "Front door"
+
+  Scenario: Frigate comes after the camera changed address
+    When I add the camera "Front door"
+    And I give Home Assistant the new address of the camera
+    And I connect Frigate to Home Assistant
+    And I send my cameras to Frigate
+    Then Frigate looks for "Front door" at that address

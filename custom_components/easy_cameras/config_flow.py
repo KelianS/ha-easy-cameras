@@ -1,10 +1,12 @@
 """Install Easy Cameras, then add cameras, in Home Assistant's own dialogs."""
 
 import asyncio
+from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
 
 from homeassistant.config_entries import (
+    SOURCE_REAUTH,
     SOURCE_USER,
     ConfigEntry,
     ConfigFlow,
@@ -13,10 +15,17 @@ from homeassistant.config_entries import (
     FlowType,
     SubentryFlowResult,
 )
-from homeassistant.const import CONF_ADDRESS, CONF_NAME, CONF_PASSWORD, CONF_USERNAME
+from homeassistant.const import (
+    CONF_ADDRESS,
+    CONF_NAME,
+    CONF_PASSWORD,
+    CONF_USERNAME,
+    CONF_VERIFY_SSL,
+)
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
     AreaSelector,
+    BooleanSelector,
     SelectOptionDict,
     SelectSelector,
     SelectSelectorConfig,
@@ -27,39 +36,90 @@ from homeassistant.helpers.selector import (
 )
 import probatio
 
-from . import cameras, frigate, onvif
+from . import cameras, frigate, onvif, page
 from .const import (
     CONF_FRIGATE,
+    CONF_FRIGATE_ACCOUNT,
     CONF_FRIGATE_IS_OURS,
     CONF_ONVIF,
     CONF_ONVIF_IS_OURS,
+    CONF_STREAMS,
     DOMAIN,
     CannotAdd,
 )
-from .discovery import FoundCamera, async_find_cameras, async_recognise_typed
+from .discovery import (
+    FoundCamera,
+    async_describe,
+    async_find_cameras,
+    async_recognise_typed,
+)
 
 CONF_AREA_ID = "area_id"
 CONF_CAMERA = "camera"
+CONF_WITHOUT_FRIGATE = "without_frigate"
 NOT_LISTED = "not_listed"
 
+SIGN_IN = {
+    probatio.Optional(CONF_USERNAME, default=""): TextSelector(
+        TextSelectorConfig(autocomplete="off")
+    ),
+    probatio.Optional(CONF_PASSWORD, default=""): TextSelector(
+        TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="new-password")
+    ),
+}
 ACCOUNT = probatio.Schema(
     {
         probatio.Required(CONF_NAME): TextSelector(),
         probatio.Optional(CONF_AREA_ID): AreaSelector(),
-        probatio.Optional(CONF_USERNAME, default=""): TextSelector(
-            TextSelectorConfig(autocomplete="off")
-        ),
-        probatio.Optional(CONF_PASSWORD, default=""): TextSelector(
-            TextSelectorConfig(
-                type=TextSelectorType.PASSWORD, autocomplete="new-password"
-            )
-        ),
     }
+    | SIGN_IN
 )
+FRIGATE_ACCOUNT = SIGN_IN | {
+    probatio.Required(CONF_VERIFY_SSL, default=True): BooleanSelector()
+}
+WITHOUT_FRIGATE = {
+    probatio.Required(CONF_WITHOUT_FRIGATE, default=False): BooleanSelector()
+}
+
+
+async def _async_sign_in_to_frigate(
+    flow: EasyCamerasConfigFlow | CameraFlow,
+    entry: ConfigEntry,
+    typed: dict[str, Any] | None,
+    way_out: Mapping[Any, Any],
+) -> Any:
+    """Keep the account once Frigate takes it. Until then, return what asks for it."""
+    if typed is not None:
+        hass = flow.hass
+        try:
+            await frigate.async_check(hass, frigate.running(hass), typed)
+        except CannotAdd as err:
+            flow.kept_out = err.reason
+        else:
+            hass.config_entries.async_update_entry(
+                entry, data=entry.data | {CONF_FRIGATE_ACCOUNT: typed}
+            )
+            return None
+    # What is known before anything is typed is no mistake of the user's: it is said
+    # in the words of a step of its own.
+    is_refused = typed is not None or flow.kept_out == "frigate_refused"
+    # With all but the password of the last one.
+    known = dict(typed or entry.data.get(CONF_FRIGATE_ACCOUNT, {}))
+    known.pop(CONF_PASSWORD, None)
+    return flow.async_show_form(
+        step_id="frigate_account" if is_refused else flow.kept_out,
+        data_schema=flow.add_suggested_values_to_schema(
+            probatio.Schema(FRIGATE_ACCOUNT | way_out), known
+        ),
+        errors={"base": flow.kept_out} if is_refused else None,
+    )
 
 
 class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
     """Set up Easy Cameras itself, before any camera."""
+
+    MINOR_VERSION = 2
+    kept_out = "frigate_account"
 
     @classmethod
     @callback
@@ -77,8 +137,25 @@ class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
             return self.async_show_form(step_id="user")
         return self.async_create_entry(title="Easy Cameras", data={})
 
+    async def async_step_reauth(self, kept: Mapping[str, Any]) -> ConfigFlowResult:
+        """Ask for Frigate's account, with why Frigate kept Easy Cameras out."""
+        self.kept_out = kept.get("reason", self.kept_out)
+        return await self.async_step_frigate_account()
+
+    async def async_step_frigate_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Sign in to Frigate: what waits for it asks again by itself."""
+        entry = self._get_reauth_entry()
+        if asks := await _async_sign_in_to_frigate(self, entry, user_input, {}):
+            return asks
+        return self.async_abort(reason="reauth_successful")
+
+    async_step_frigate_certificate = async_step_frigate_account
+
     async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
-        """Go on with the first camera."""
+        """Go on with the first camera, and tell of the page."""
+        page.async_tell(self.hass)
         search = await self.hass.config_entries.subentries.async_init(
             (result["result"].entry_id, CONF_CAMERA), context={"source": SOURCE_USER}
         )
@@ -92,9 +169,11 @@ class CameraFlow(ConfigSubentryFlow):
     _search: asyncio.Task[list[FoundCamera]] | None = None
     _camera: FoundCamera
     _answers: dict[str, Any]
+    _described: dict[str, Any]
     _entry: ConfigEntry
     _entry_is_ours = False
     _closed = False
+    kept_out = "frigate_account"
 
     def __init__(self) -> None:
         """Start with nothing found."""
@@ -204,6 +283,19 @@ class CameraFlow(ConfigSubentryFlow):
         except CannotAdd as err:
             await self._async_undo()
             return self._ask_account(err.reason)
+        self._described = {}
+        # A camera that gives its picture is added, whatever else it does not say.
+        with suppress(CannotAdd):
+            # What was typed was tried only on a camera we added: for one that
+            # Home Assistant already had, the account it reads it with.
+            account = (
+                (user_input[CONF_USERNAME], user_input[CONF_PASSWORD])
+                if self._entry_is_ours
+                else await onvif.async_account(self.hass, self._entry.entry_id)
+            )
+            self._described = await async_describe(
+                self._entry.data["host"], self._entry.data["port"], *account
+            )
         return await self.async_step_check()
 
     async def async_step_check(
@@ -240,9 +332,14 @@ class CameraFlow(ConfigSubentryFlow):
                 self.hass,
                 server,
                 self._answers[CONF_NAME],
-                await onvif.async_streams(self._entry),
+                await onvif.async_streams(
+                    self.hass, self._entry.entry_id, self._described.get(CONF_STREAMS)
+                ),
             )
-        except CannotAdd:
+        except CannotAdd as err:
+            if err.reason in (*frigate.KEPT_OUT, frigate.BEHIND_ANOTHER):
+                self.kept_out = err.reason
+                return await self.async_step_frigate_account()
             return await self.async_step_frigate_failed()
         if self._closed:
             if is_ours:
@@ -250,6 +347,31 @@ class CameraFlow(ConfigSubentryFlow):
                     await frigate.async_remove(self.hass, server, camera)
             return await self.async_step_frigate_failed()
         return self._finish(camera, is_ours)
+
+    async def async_step_frigate_account(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Sign in to Frigate, then give it the camera, unless the user gives up."""
+        if user_input is not None and user_input.pop(CONF_WITHOUT_FRIGATE):
+            self._forget_frigates_account()
+            return self._finish()
+        if asks := await _async_sign_in_to_frigate(
+            self, self._get_entry(), user_input, WITHOUT_FRIGATE
+        ):
+            return asks
+        self._forget_frigates_account()
+        return await self.async_step_finish()
+
+    async_step_frigate_certificate = async_step_frigate_account
+    async_step_frigate_behind_another = async_step_frigate_account
+
+    def _forget_frigates_account(self) -> None:
+        """Answered here: nothing is left to ask on Home Assistant's own pages."""
+        flows = self.hass.config_entries.flow
+        for asked in flows.async_progress_by_handler(
+            DOMAIN, match_context={"source": SOURCE_REAUTH}
+        ):
+            flows.async_abort(asked["flow_id"])
 
     async def async_step_frigate_failed(
         self, user_input: dict[str, Any] | None = None
@@ -273,11 +395,17 @@ class CameraFlow(ConfigSubentryFlow):
             CONF_ONVIF_IS_OURS: self._entry_is_ours,
             CONF_FRIGATE: frigate_camera,
             CONF_FRIGATE_IS_OURS: frigate_is_ours,
-        }
+        } | self._described
         name = self._answers[CONF_NAME]
         cameras.label(self.hass, data, name, area_id=self._answers.get(CONF_AREA_ID))
         self._entry_is_ours = False  # Confirmed: closing the dialog keeps it.
-        return self.async_create_entry(title=name, data=data)
+        opened = page.async_was_opened(self.hass)
+        return self.async_create_entry(
+            title=name,
+            data=data,
+            description=None if opened else page.ADD_PAGE,
+            description_placeholders=page.LINK,
+        )
 
     @callback
     def async_remove(self) -> None:

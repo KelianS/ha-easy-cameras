@@ -26,9 +26,12 @@ jobs:
       fail-fast: false
       matrix:
         # As many benches as parts, each playing its share of the scenarios.
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Compose alone would wait for one before it asks for the other.
+      - name: Get Frigate and Home Assistant at once
+        run: docker compose pull --quiet --ignore-buildable & docker compose build --quiet; wait
       - name: Play its scenarios
         run: docker compose up --build --exit-code-from tests
         env:
@@ -51,6 +54,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Get Frigate and Home Assistant at once
+        run: docker compose pull --quiet --ignore-buildable & docker compose build --quiet screens homeassistant; wait
       - name: Photograph the product
         run: docker compose up --build --exit-code-from screens screens
       - name: Show what the containers said
@@ -79,8 +84,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Style and rules of the repository
         run: docker compose run --rm --build checks
-      - name: Hassfest
-        run: docker compose run --rm hassfest
+
+  hassfest:
+    name: Hassfest
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: home-assistant/actions/hassfest@9e9565e68f5a70d874202871f4c4064d23814235 # 2026-11-23
 
   hacs:
     name: HACS
@@ -91,5 +102,3 @@ jobs:
         with:
           category: integration
           comment: false
-          # Needed only to enter the catalogue: topics on the GitHub repository.
-          ignore: topics

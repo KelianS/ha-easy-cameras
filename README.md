@@ -10,8 +10,7 @@
 </p>
 
 > [!NOTE]
-> Early version: it adds ONVIF cameras, and is installed by hand. The rest of this page is what is
-> being built.
+> Early version: it adds ONVIF cameras. What is still being built is marked so.
 
 ## The problem
 
@@ -39,12 +38,16 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | For | It relies on |
 |---|---|
 | ONVIF cameras | Home Assistant's own ONVIF integration |
-| Tapo cameras | [Tapo: Cameras Control](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control) |
-| iCSee cameras | [ICSee](https://github.com/dbuezas/icsee-ptz) |
-| V380 cameras | A separate integration, to be written |
+| Tapo cameras (being built) | Home Assistant's own [TP-Link integration](https://www.home-assistant.io/integrations/tplink/), to hide the picture |
+| iCSee cameras (being built) | [Frigate](https://frigate.video) |
+| V380 cameras (being built) | [V380 Local](https://github.com/KelianS/ha-v380-local) |
 | Live video | Home Assistant itself: it reads the camera's RTSP stream, with no Frigate or go2rtc to install |
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
+
+With Frigate, Easy Cameras signs in with the account you give it if Frigate asks for one, has
+Frigate's integration start again after a camera is added or removed, and hides Home Assistant's own
+picture of a camera that Frigate shows, so that you see it once.
 
 ## Roadmap
 
@@ -57,7 +60,10 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 ## Install
 
-Until the Marketplace has it, from the folder of your Home Assistant configuration:
+Search **Easy Cameras** in the Marketplace (HACS), then download. Until it is listed there,
+[open this repository in it](https://my.home-assistant.io/redirect/hacs_repository/?owner=KelianS&repository=ha-easy-cameras&category=integration).
+
+Or from the folder of your Home Assistant configuration:
 
 ```sh
 rm -rf custom_components/easy_cameras
@@ -68,9 +74,14 @@ curl -L https://github.com/KelianS/ha-easy-cameras/archive/main.tar.gz |
 Restart Home Assistant, then go to **Settings > Devices & services > Add integration** and pick
 **Easy Cameras**.
 
-To update: the same command and a restart. Your cameras stay.
+The **Cameras** page is yours to add, once: reload Home Assistant in your browser, then
+**Settings > Dashboards > Add dashboard**, pick **Easy Cameras**, then **Create**. It follows your
+cameras from then on.
 
-To remove it: delete your cameras and Easy Cameras on that same page, delete the folder, restart.
+To update: the same, and a restart. Your cameras stay.
+
+To remove it: delete your cameras and Easy Cameras where you added them, delete the **Cameras** page
+in **Settings > Dashboards**, delete the folder, restart.
 
 ## Tested for real
 
@@ -83,8 +94,8 @@ docker compose -f bench/compose.yml up --build --exit-code-from tests
 
 ## Privacy
 
-Easy Cameras will talk to your cameras over your own network. It will send no image, password or
-usage data anywhere.
+Easy Cameras talks to your cameras over your own network. It gives a camera's address and password to
+your own Frigate, if you use one, and sends no image, password or usage data anywhere else.
 
 ## Where it comes from
 

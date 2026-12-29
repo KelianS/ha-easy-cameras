@@ -10,7 +10,6 @@ from typing import Any
 
 from conftest import (
     CAMERAS,
-    CLIENT_ID,
     HOME_ASSISTANT,
     FrigateLine,
     HomeAssistant,
@@ -44,6 +43,8 @@ SHOWS = """all => all.length > 0 && all.every(
 CUT = """all => Math.max(0, ...all.map(one =>
     getComputedStyle(one).overflowY == "auto" ? one.scrollHeight - one.clientHeight : 0
 ))"""
+
+THE_END = "step-flow-create-entry"
 
 
 def still(page: Page, **kept: Any) -> bytes:
@@ -84,14 +85,22 @@ def person() -> bytes:
     return jpeg.getvalue()
 
 
+def add_the_page(page: Page, screen: str) -> None:
+    """Press what the end of the dialog says to press, then open the page."""
+    title, add, ours, create, *_ = page.locator(f"{THE_END} strong").all_inner_texts()
+    page.locator(f"{THE_END} a").click()
+    page.get_by_role("button", name=add).click()
+    shoot(page, screen, f"dashboard-card:has-text('{ours}')")
+    page.get_by_role("button", name=ours).click()
+    page.get_by_role("button", name=create, exact=True).click()
+    page.locator("ha-icon-button-arrow-prev").click()
+    page.locator("ha-menu-button").click()
+    page.locator("ha-sidebar ha-list-item-button", has_text=title).click()
+
+
 @pytest.fixture(scope="module")
-def browser(home_assistant: HomeAssistant) -> Iterator[Browser]:
-    """Answer the questions of a new Home Assistant, and open a browser."""
-    for question in ("core_config", "analytics", "integration"):
-        home_assistant.post(
-            f"onboarding/{question}",
-            {"client_id": CLIENT_ID, "redirect_uri": CLIENT_ID},
-        )
+def browser() -> Iterator[Browser]:
+    """Open a browser, and forget its last pictures."""
     for old in SCREENS.rglob("*.png"):
         old.unlink()
     with sync_playwright() as playwright:
@@ -106,20 +115,10 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     language: str,
     name: str,
 ) -> None:
-    """Take every screen, in the order the user meets them: one `shoot` each."""
+    """Take every screen a new user can meet, one `shoot` each."""
     home_assistant.ask("config/core/update", language=language)
     installed(home_assistant)
-    texts = {
-        key: text
-        for category in ("common", "config_subentries")
-        for key, text in home_assistant.ask(
-            "frontend/get_translations",
-            language=language,
-            category=category,
-            integration=["easy_cameras"],
-        )["resources"].items()
-    }
-    dialog = "component.easy_cameras.config_subentries.camera"
+    dialog = home_assistant.texts("config_subentries", language)
     signed_in = {
         "hassUrl": HOME_ASSISTANT,
         "access_token": home_assistant.ask(
@@ -142,11 +141,13 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
         },
     )
 
-    page.goto(f"{HOME_ASSISTANT}/easy-cameras")
-    shoot(page, f"{language}/no-camera", "hui-markdown-card")
+    page.goto(f"{HOME_ASSISTANT}/config/repairs")
+    notice = home_assistant.texts("issues", language)["add_page.title"]
+    page.locator("ha-list-item-button", has_text=notice).click()
+    shoot(page, f"{language}/notice", "dialog-repairs-issue a")
 
     page.goto(f"{HOME_ASSISTANT}/config/integrations/integration/easy_cameras")
-    page.get_by_role("button", name=texts[f"{dialog}.initiate_flow.user"]).click()
+    page.get_by_role("button", name=dialog["camera.initiate_flow.user"]).click()
     # Every camera of the bench, then "not in the list".
     shoot(page, f"{language}/add", f"ha-radio-option >> nth={len(CAMERAS)}")
 
@@ -159,13 +160,22 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     page.keyboard.press("Enter")
     shoot(page, f"{language}/check", "ha-markdown-element img")
 
-    page.get_by_text(texts[f"{dialog}.step.check.menu_options.finish"]).click()
-    page.locator("step-flow-create-entry").wait_for()
-    page.goto(f"{HOME_ASSISTANT}/easy-cameras")
-    shoot(page, f"{language}/no-frigate", "video")
-
     frigate_is_connected(home_assistant, frigate_line)
-    offer = texts["component.easy_cameras.common.send_to_frigate"]
+    frigate_line.refuse(lambda _: "401 Unauthorized")
+    page.get_by_text(dialog["camera.step.check.menu_options.finish"]).click()
+    shoot(page, f"{language}/frigate-account", "input[name=password]")
+
+    page.locator("ha-dialog ha-switch").last.click()
+    page.locator("input[name=username]").press("Enter")
+    shoot(page, f"{language}/added", f"{THE_END} a")
+    add_the_page(page, f"{language}/add-page")
+    for frigate in home_assistant.entries("frigate"):
+        home_assistant.remove(frigate)
+    shoot(page, f"{language}/no-frigate", "video", "hui-markdown-card")
+
+    frigate_line.mend()
+    frigate_is_connected(home_assistant, frigate_line)
+    offer = home_assistant.texts("common", language)["send_to_frigate"]
     shoot(page, f"{language}/frigate", "video", f"text={offer}")
 
     home_assistant.post("services/easy_cameras/send_to_frigate", {})
