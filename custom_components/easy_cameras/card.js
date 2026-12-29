@@ -1,5 +1,5 @@
 // One camera: its live picture, what turns it, and what Frigate kept of it.
-// Home Assistant plays the live picture, and draws the icons and the switch.
+// Home Assistant plays the live picture, and draws the icons.
 //
 //   type: custom:easy-cameras-camera
 //   entity: camera.front_door
@@ -104,7 +104,7 @@ const STYLE = `
     display: grid; place-content: center; justify-items: center; gap: 12px;
     box-sizing: border-box; padding: 24px; text-align: center; line-height: 1.4;
   }
-  .say .pill { background: rgb(255 255 255 / .16) }
+  .say .pill { order: 1; background: rgb(255 255 255 / .16) }
 
   .tabs {
     position: sticky; z-index: 1;
@@ -139,12 +139,31 @@ const STYLE = `
   .left { left: 2px; top: 54px }
   .right { right: 2px; top: 54px }
 
+  .switch {
+    display: flex; align-items: center; gap: 16px; text-align: start;
+    min-height: 64px; padding: 0 16px; border-radius: 16px;
+    background: var(--surface); font-weight: 500;
+  }
+  .switch .icon { flex: none; color: var(--quiet) }
+  .switch:disabled { opacity: .5; cursor: default }
+  .track {
+    flex: none; box-sizing: border-box; width: 46px; height: 28px; padding: 4px;
+    margin-inline-start: auto; border-radius: 14px;
+    background: color-mix(in srgb, var(--primary-text-color) 26%, var(--surface));
+  }
+  .track::after {
+    content: ""; display: block; width: 20px; height: 20px;
+    border-radius: 50%; background: #fff; transition: transform .15s;
+  }
+  [aria-checked=true] .track { background: var(--primary-color) }
+  [aria-checked=true] .track::after { transform: translateX(18px) }
+  [aria-checked=true] .track:dir(rtl)::after { transform: translateX(-18px) }
   .row {
     display: flex; align-items: center; gap: 16px; text-align: start;
-    min-height: 56px; padding: 12px 16px; border-radius: 16px;
+    min-height: 64px; padding: 12px 16px; box-sizing: border-box; border-radius: 16px;
     background: var(--surface);
   }
-  .row b { font-weight: 400 }
+  .row b { font-weight: 500 }
   .row small { display: block; margin-top: 4px; font-size: 14px; color: var(--quiet) }
   .row span:first-child { flex: 1; min-width: 0 }
   .row span + span { font-weight: 500; color: var(--primary-color) }
@@ -194,7 +213,7 @@ const make = (tag, properties = {}, ...children) => {
 };
 
 // What Home Assistant's own cards do for the action "fire-dom-event".
-const press = (card, detail) =>
+const fire = (card, detail) =>
   card.dispatchEvent(
     new CustomEvent("ll-custom", { bubbles: true, composed: true, detail }),
   );
@@ -449,11 +468,12 @@ class Camera extends HTMLElement {
 
     const { recording, kept, offer } = this.about;
     this.pad = this.turns && this.arrows();
+    this.switch = recording && this.recordingSwitch(recording);
     this.controls = make(
       "div",
       { className: "panel" },
       this.pad,
-      recording && this.recordingSwitch(recording),
+      this.switch,
       recording && this.lookedFor(recording),
     );
     this.gone = make("p", { textContent: this.word("controls_back") });
@@ -518,21 +538,28 @@ class Camera extends HTMLElement {
     );
   }
 
+  // It stays where it was pressed until Home Assistant answers.
   recordingSwitch(entity) {
-    return this.native(
-      this.helpers.createCardElement({
-        type: "entities",
-        entities: [
-          {
-            entity,
-            name: this.word("recording"),
-            icon: "mdi:record-rec",
-            tap_action: NOTHING,
-            hold_action: NOTHING,
-          },
-        ],
-      }),
+    const press = async () => {
+      if (button.isAsked) return;
+      button.isAsked = true;
+      const isOn = button.ariaChecked !== "true";
+      button.ariaChecked = String(isOn);
+      const what = isOn ? "turn_on" : "turn_off";
+      await this._hass
+        .callService("switch", what, {}, { entity_id: entity })
+        .catch(() => {}); // Home Assistant said why.
+      button.isAsked = false;
+      this.follow();
+    };
+    const button = make(
+      "button",
+      { className: "switch", role: "switch", onclick: press },
+      this.icon("record-rec"),
+      make("span", { textContent: this.word("recording") }),
+      make("span", { className: "track" }),
     );
+    return button;
   }
 
   // What Frigate looks for, and for who can change it, how: kinds.js asks.
@@ -551,7 +578,7 @@ class Camera extends HTMLElement {
       about.append(make("small", { textContent: where }));
       return make("div", { className: "row" }, about);
     }
-    const onclick = () => press(this, { [DOMAIN]: { looks_for } });
+    const onclick = () => fire(this, { [DOMAIN]: { looks_for } });
     const change = make("span", { textContent: this.word("change") });
     return make("button", { className: "row", onclick }, about, change);
   }
@@ -615,6 +642,10 @@ class Camera extends HTMLElement {
       pictures.find((entity) => entity && isThere(entity));
     this.controls.hidden = !picture;
     this.gone.hidden = !!picture;
+    if (this.switch && !this.switch.isAsked) {
+      this.switch.ariaChecked = String(state(recording) === "on");
+      this.switch.disabled = !isThere(recording);
+    }
     this.note.hidden = !picture || state(recording) !== "off";
     const kinds = this._hass.states[recording]?.attributes.looks_for ?? [];
     if (this.kinds)

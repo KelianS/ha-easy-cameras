@@ -349,10 +349,9 @@ def switch_recording(
     phone: Page, home_assistant: HomeAssistant, way: str
 ) -> str | None:
     """Press the switch in the view, and return what then says that it failed."""
-    card = open_view(phone)
-    switch = card.get_by_role("switch", name=RECORDING)
+    switch = open_view(phone).get_by_role("switch", name=RECORDING)
     expect(switch).to_be_checked(checked=way == "off", timeout=OPENS)
-    card.locator("ha-switch").tap()
+    switch.tap()
     toast = phone.locator("ha-toast .message")
 
     def answered() -> str | None:
@@ -362,8 +361,10 @@ def switch_recording(
 
     answer = soon(answered, "The switch")
     # Refused, it goes back to what is.
-    is_on = (way == "on") is (answer == way)
-    expect(switch).to_be_checked(checked=is_on, timeout=OPENS)
+    soon(
+        lambda: switch.is_checked() is (recording(home_assistant)["state"] == "on"),
+        "The switch showing what is",
+    )
     return None if answer == way else answer
 
 
