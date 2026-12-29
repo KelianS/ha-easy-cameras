@@ -1324,7 +1324,7 @@ def someone_else_switches_it_on(
 def told_that_an_administrator_must(refusal: str | None) -> None:
     assert refusal == (
         f"Frigate must first be set to record the camera {NAME}. Ask an administrator "
-        "of Home Assistant to switch the recording on once"
+        "of Home Assistant to switch the recording on once."
     )
     record = frigate_cameras()["front_door"]["record"]
     assert (record["enabled_in_config"], record["enabled"]) == (False, False)

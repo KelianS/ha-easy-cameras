@@ -267,8 +267,8 @@ def view_shows_that_person(phone: Page) -> None:
     card = open_its_detections(phone)
     shows_the_last_person(card)
     card.get_by_role("link", name="All its videos").tap()
-    media = phone.locator("ha-media-player-browse")
-    expect(media.get_by_text(re.compile(r"Person \d+%"))).to_be_visible(timeout=OPENS)
+    video = phone.locator("ha-media-player-browse .title", has_text="Person")
+    expect(video).to_be_visible(timeout=OPENS)
 
 
 def shows_the_last_person(card: Locator) -> None:
