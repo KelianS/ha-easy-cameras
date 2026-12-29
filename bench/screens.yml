@@ -18,3 +18,16 @@ services:
     volumes:
       - ./camera/scenes/garage.jpg:/scene.jpg:ro
     entrypoint: *scene
+
+  # Nothing moves in a photograph: Frigate would throw its video away.
+  frigate:
+    entrypoint:
+      - sh
+      - -c
+      - |
+        cat /config.yml - > /config/config.yml <<END
+        record:
+          alerts: {retain: {mode: all}}
+          detections: {retain: {mode: all}}
+        END
+        exec /init
