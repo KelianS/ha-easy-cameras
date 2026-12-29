@@ -3,7 +3,9 @@
 import re
 import time
 
+from camera_view import recording, switch_recording
 from conftest import FRIGATE_ACCOUNT, FrigateLine, HomeAssistant, ask_frigate
+from playwright.sync_api import Page
 from test_specs import (
     add_the_camera,
     add_the_page,
@@ -12,13 +14,11 @@ from test_specs import (
     installed,
     nothing_left_to_ask,
     page,
-    recording,
-    switch_recording,
 )
 
 
 def test_account_should_stay_accepted_when_frigate_fails_after_its_pass_ended(
-    home_assistant: HomeAssistant, frigate_line: FrigateLine
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, phone: Page
 ) -> None:
     ask_frigate("POST", "users", json=FRIGATE_ACCOUNT | {"role": "admin"})
     passes: set[str] = set()
@@ -46,7 +46,7 @@ def test_account_should_stay_accepted_when_frigate_fails_after_its_pass_ended(
     # Frigate dates its pass to the second: signing in again gives another one.
     time.sleep(1)
     frigate_line.refuse(ends_the_pass_then_fails)
-    refusal = switch_recording(home_assistant, "off")
+    refusal = switch_recording(phone, home_assistant, "off")
 
     assert refusal.startswith("Frigate did not change the recording")
     nothing_left_to_ask(home_assistant)
