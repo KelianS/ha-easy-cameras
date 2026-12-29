@@ -12,6 +12,7 @@ const TAG = "easy-cameras-camera";
 const NOTHING = { action: "none" };
 
 const LISTED = 20;
+const STEP = 500; // How long a camera turns, in milliseconds.
 const TURNS = {
   up: { tilt: "UP" },
   left: { pan: "LEFT" },
@@ -197,6 +198,8 @@ const STYLE = `
     .side .tabs { top: var(--top) }
   }`;
 
+const pause = (time) => new Promise((done) => setTimeout(done, time));
+
 const make = (tag, properties = {}, ...children) => {
   const element = Object.assign(document.createElement(tag), properties);
   element.append(...children.filter(Boolean));
@@ -221,11 +224,31 @@ const whatWasSeen = ({ title, frigate }) => {
   return { name, kind: label, at: start_time, score: data?.top_score };
 };
 
-// Asked once for all the cards of a page: while Home Assistant fetches them for the
-// first, it answers the others without them.
+// What Home Assistant's pages ask, once for all the cards of a page. Its own
+// loadBackendTranslation asks only once: who comes meanwhile, or after the line was
+// cut, gets no words.
 const words = {};
-const theWords = (hass) =>
-  (words[hass.locale.language] ??= hass.loadBackendTranslation("common", DOMAIN));
+const theWords = (hass, which) => {
+  const { language } = hass.locale;
+  const asked = `${language} ${which}`;
+  words[asked] ??= hass
+    .callWS({
+      type: "frontend/get_translations",
+      language,
+      category: which,
+      integration: [DOMAIN],
+    })
+    .then(
+      ({ resources }) =>
+        (key, values) =>
+          (resources[key] ?? "").replace(/{(\w+)}/g, (_, name) => values[name]),
+    )
+    .catch((error) => {
+      delete words[asked];
+      throw error;
+    });
+  return words[asked];
+};
 
 // Look closer at what `stage` holds: two fingers, the wheel, or two presses. Then a
 // drag moves it. While it is whole, one finger scrolls the page and a press goes through.
@@ -271,6 +294,8 @@ function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
       for (const finger of fingers.keys()) stage.setPointerCapture(finger);
   });
   stage.addEventListener("pointermove", (event) => {
+    // A mouse can be let go outside, where it is not heard.
+    if (!event.buttons) fingers.delete(event.pointerId);
     if (!fingers.has(event.pointerId)) return;
     const [from, wide] = spread();
     fingers.set(event.pointerId, inside(event));
@@ -353,12 +378,18 @@ class Camera extends HTMLElement {
     super();
     this.attachShadow({ mode: "open" });
     this.letGo = () => (this.held = null);
+    this.photos = new Map();
   }
 
   setConfig(config) {
     if (!config.entity) throw new Error("entity: a camera is needed");
     this.config = config;
-    this.about = undefined;
+    // Nothing of another camera stays.
+    this.letGo();
+    this.release();
+    this.next = this.asked = this.video = this.clip = null;
+    this.about = this.view = this.elements = undefined;
+    this.shadowRoot.replaceChildren();
     if (this._hass) this.ask();
   }
 
@@ -388,33 +419,42 @@ class Camera extends HTMLElement {
     } else if (changes && before.states[changes] !== hass.states[changes])
       this.ask();
     for (const element of this.elements ?? []) element.hass = hass;
-    if (this.view) this.follow();
+    this.follow();
   }
 
   // A page hidden or left no longer hears the finger let go.
   connectedCallback() {
     document.addEventListener("visibilitychange", this.letGo);
-    if (this.about && !this.about.changes) this.ask();
+    window.addEventListener("blur", this.letGo);
+    if (this.isToAsk) this.ask();
+    if (this.view) this.read();
   }
 
   disconnectedCallback() {
     this.letGo();
     document.removeEventListener("visibilitychange", this.letGo);
+    window.removeEventListener("blur", this.letGo);
+    if (this.clip) this.live();
+    this.asked = this.listed = null;
+    this.release();
   }
 
   // What goes with this camera: Easy Cameras says it, again when that changes.
   async ask() {
     const { config, _hass: hass } = this;
-    const [about, helpers, localize] = await Promise.all([
-      hass
-        .callWS({ type: `${DOMAIN}/camera`, entity: config.entity })
-        .catch(() => null),
-      window.loadCardHelpers(),
-      theWords(hass),
-    ]);
+    const [about, helpers, localize] = await Promise.all(
+      [
+        hass.callWS({ type: `${DOMAIN}/camera`, entity: config.entity }),
+        window.loadCardHelpers(),
+        theWords(hass, "common"),
+      ].map((answer) => answer.catch(() => null)),
+    );
     if (config !== this.config) return;
-    // Home Assistant is starting.
-    if (!about) setTimeout(() => this.isConnected && this.ask(), 5000);
+    this.isToAsk = !about?.changes || !helpers || !localize;
+    // Home Assistant is starting, or the line was cut.
+    if (!about || !helpers || !localize)
+      setTimeout(() => this.isConnected && this.ask(), 5000);
+    if (!helpers || !localize) return;
     const now = about ?? this.about ?? {};
     if (this.about && JSON.stringify(now) === JSON.stringify(this.about))
       return;
@@ -427,12 +467,12 @@ class Camera extends HTMLElement {
 
   build() {
     this.letGo();
-    for (const photo of this.photos?.values() ?? [])
-      photo.then((url) => url && URL.revokeObjectURL(url));
-    this.photos = new Map();
+    this.release();
     this.elements = new Set();
     this.picture = this.news = this.listed = this.clip = undefined;
-    this.own = this.about.own ?? this.config.entity;
+    // Easy Cameras knows this camera, or it is any other.
+    this.isOurs = "own" in this.about;
+    this.own = this.isOurs ? this.about.own : this.config.entity;
     this.turns = this.config.turn ?? this.about.turn;
 
     this.stage = make("div", { className: "stage" });
@@ -595,6 +635,7 @@ class Camera extends HTMLElement {
   // What changes by itself: the camera answers or not, Frigate records it or not,
   // something was just seen.
   follow() {
+    if (!this.view) return;
     const { answers, picture: frigates, recording, news = [] } = this.about;
     const state = (entity) => this._hass.states[entity]?.state;
     const isThere = (entity) =>
@@ -645,7 +686,7 @@ class Camera extends HTMLElement {
     this.elements.delete(this.playing);
     const { picture: entity } = this;
     if (!entity) {
-      if (!this._hass.states[this.own])
+      if (!this.isOurs && !this._hass.states[this.own])
         this.say(this.word("unknown", { entity: this.own }));
       else this.say(this.word("off"), this.icon("camera-off"));
       return;
@@ -721,7 +762,8 @@ class Camera extends HTMLElement {
         const button = this.pad.querySelector(`.${way}`);
         button.classList.add("on");
         try {
-          await this.step(way);
+          // A button is answered at once, and so is a camera without this move.
+          await Promise.all([this.step(way), pause(STEP)]);
         } finally {
           button.classList.remove("on");
         }
@@ -745,7 +787,7 @@ class Camera extends HTMLElement {
       "ptz",
       {
         move_mode: "ContinuousMove",
-        continuous_duration: 0.5,
+        continuous_duration: STEP / 1000,
         ...TURNS[way],
       },
       { entity_id: turns },
@@ -755,7 +797,7 @@ class Camera extends HTMLElement {
   // The last things seen, by day.
   async read() {
     const { kept, clips: where } = this.about;
-    if (!kept) return;
+    if (!kept || !this.isConnected) return;
     const asked = (this.asked = {});
     let clips;
     try {
@@ -772,6 +814,7 @@ class Camera extends HTMLElement {
       this.listed = undefined;
       const why = this.word(clips ? "nothing_seen" : "not_read");
       this.list.replaceChildren(make("p", { textContent: why }));
+      this.release();
       return;
     }
     const days = new Map();
@@ -797,6 +840,7 @@ class Camera extends HTMLElement {
       ),
       this.allClips("all", this.icon("history")),
     );
+    this.release(clips.map(({ thumbnail }) => thumbnail));
   }
 
   // Home Assistant's Media, where all the clips are.
@@ -883,6 +927,15 @@ class Camera extends HTMLElement {
     return this.photos.get(path);
   }
 
+  // A browser keeps each photo until it is told that nobody looks at it.
+  release(shown = []) {
+    for (const [path, photo] of this.photos)
+      if (!shown.includes(path)) {
+        this.photos.delete(path);
+        photo.then((url) => url && URL.revokeObjectURL(url));
+      }
+  }
+
   // Which of the list is playing.
   mark(clip) {
     this.clip = clip;
@@ -912,13 +965,15 @@ class Camera extends HTMLElement {
         type: "media_source/resolve_media",
         media_content_id: clip,
       });
+      // Something else is looked at by now: its sound would play alone.
+      if (this.video !== video) return;
       kind = mime_type;
       video.addEventListener("error", failed);
       video.src = this._hass.hassUrl(url);
       await video.play();
     } catch ({ name }) {
       // A browser may refuse a sound that no press has just asked for.
-      if (name === "NotAllowedError") {
+      if (this.video === video && name === "NotAllowedError") {
         video.muted = true;
         video.play().catch(() => {});
       } else if (!kind) failed();
