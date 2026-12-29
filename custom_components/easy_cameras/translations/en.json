@@ -2,13 +2,12 @@
   "common": {
     "add": "Add a camera",
     "cameras": "Cameras",
-    "clips": "Clips",
     "off": "Does not answer. Is it switched on, and on the network?",
-    "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will send your cameras to Frigate.",
-    "last_person": "Last person",
+    "frigate": "Record and detect",
+    "frigate_help": "Frigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will have Frigate record your cameras.",
     "page": "All your cameras on one page",
     "recording": "Record and detect",
-    "send_to_frigate": "Send my cameras to Frigate",
+    "send_to_frigate": "Record my cameras with Frigate",
     "controls": "Controls",
     "detections": "Detections",
     "turn": "Turn the camera",
@@ -45,7 +44,10 @@
     "seen_bicycle": "Bicycle",
     "seen_bus": "Bus",
     "seen_truck": "Truck",
-    "seen_package": "Package"
+    "seen_package": "Package",
+    "not_recorded": "Not recorded",
+    "seen": "Seen",
+    "silent": "Does not answer"
   },
   "config": {
     "step": {
@@ -245,7 +247,7 @@
   },
   "services": {
     "send_to_frigate": {
-      "name": "Send my cameras to Frigate",
+      "name": "Record my cameras with Frigate",
       "description": "Gives Frigate the cameras it does not have yet, to record them and detect people."
     }
   },

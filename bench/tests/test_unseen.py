@@ -8,12 +8,12 @@ from test_specs import (
     add_the_camera,
     add_the_page,
     frigate_is_connected,
+    glance,
     installed,
     nothing_left_to_ask,
     page,
     recording,
     switch_recording,
-    under_the_picture,
 )
 
 
@@ -59,7 +59,7 @@ def test_page_notice_should_stay_when_the_page_opens_for_someone_else(
     add_the_camera(home_assistant)
     add_the_page(home_assistant)
 
-    under_the_picture(someone_else)
+    glance(someone_else)
 
     assert home_assistant.notices("add_page") != []
     page(home_assistant)

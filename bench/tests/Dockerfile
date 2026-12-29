@@ -9,6 +9,8 @@ RUN pip install --no-cache-dir --root-user-action ignore -r requirements.txt
 
 # With a real browser: what a user does with a finger is played in it.
 FROM checks
-RUN playwright install --with-deps --only-shell chromium && rm -rf /var/lib/apt/lists/*
+# Apart: Docker packs both at once.
+RUN playwright install-deps chromium && rm -rf /var/lib/apt/lists/*
+RUN playwright install --only-shell chromium
 COPY *.py ./
 CMD ["pytest", "-v"]
