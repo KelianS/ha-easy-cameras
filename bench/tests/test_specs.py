@@ -254,7 +254,7 @@ def sign_in(
 
 def pick(dialog: Dialog, camera: str = "camera", **answers: str) -> None:
     dialog.answer(camera=address(camera))
-    dialog.answer(name=NAME, **(ACCOUNT | answers))
+    dialog.answer(**({"name": NAME} | ACCOUNT | answers))
 
 
 when('I pick it, call it "Front door" and type its password')(pick)
@@ -385,6 +385,15 @@ def asked_what_to_look_for(home_assistant: HomeAssistant, dialog: Dialog) -> Non
     assert sorted(everyday + others) == sorted(known - details)
 
 
+@when('I add the camera "Garden", and choose people')
+def add_another_camera(home_assistant: HomeAssistant) -> None:
+    ask_camera("blind", "another")
+    dialog = sign_in(home_assistant, "blind", name="Garden")
+    dialog.choose("finish")
+    choose(dialog, "people")
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+
+
 # In Home Assistant
 
 
@@ -414,8 +423,9 @@ def add_it_without_easy_cameras(home_assistant: HomeAssistant) -> None:
 @then("Home Assistant shows my camera")
 def shows_my_camera(home_assistant: HomeAssistant) -> None:
     def shown() -> bool:
-        [camera] = home_assistant.cameras()
-        return camera["state"] != "unavailable"
+        # Frigate counts for a while the one that was removed.
+        states = [camera["state"] for camera in home_assistant.cameras()]
+        return len(states) == 1 and states != ["unavailable"]
 
     wait_for(shown, "The camera")
     assert len(home_assistant.visible_cameras()) == 1
@@ -780,7 +790,7 @@ def told_that_it_still_does_not_answer(
     place = f"ask_cameras.fix_flow.abort.{dialog.screen['reason']}"
     told = home_assistant.texts("issues")[place]
     assert told.format(**dialog.screen["description_placeholders"]).startswith(
-        f"No answer from {NAME}."
+        f"{NAME}: no answer."
     )
     assert home_assistant.notices("ask_cameras") != []
 
@@ -1095,10 +1105,13 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
 @when('I remove "Front door"')
 def remove_it(home_assistant: HomeAssistant) -> None:
     [entry] = home_assistant.entries("easy_cameras")
-    [camera] = home_assistant.ask(
-        "config_entries/subentries/list", entry_id=entry["entry_id"]
-    )
-    assert camera["title"] == NAME
+    [camera] = [
+        camera
+        for camera in home_assistant.ask(
+            "config_entries/subentries/list", entry_id=entry["entry_id"]
+        )
+        if camera["title"] == NAME
+    ]
     time.sleep(FRIGATE_SETTLES)
     home_assistant.ask(
         "config_entries/subentries/delete",
@@ -1232,13 +1245,11 @@ def frigate_is_behind_another_sign_in(
 
 @then("I am told that Easy Cameras cannot pass that sign-in")
 def told_of_the_other_sign_in(home_assistant: HomeAssistant, dialog: Dialog) -> None:
-    [reason] = dialog.screen["errors"].values()
-    assert home_assistant.texts("config_subentries")[f"camera.error.{reason}"] == (
-        "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
-    )
+    why = "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
+    assert said_before_typing(home_assistant, dialog) == why
     # Whatever is typed, it is not the account that is wrong.
     type_frigates_account(dialog)
-    assert list(dialog.screen["errors"].values()) == [reason]
+    assert refused_with(home_assistant, dialog) == why
     assert frigate_cameras() == {}
 
 
@@ -1261,26 +1272,41 @@ def asked_for_frigates_account(home_assistant: HomeAssistant, dialog: Dialog) ->
     assert asked == ["username", "password", "verify_ssl", "without_frigate"]
     texts = home_assistant.texts("config_subentries")
     assert texts["camera.step.frigate_account.title"] == "Sign in to Frigate"
+    assert said_before_typing(home_assistant, dialog)
     # Nothing that Frigate's integration signed in with was borrowed.
     assert frigate_cameras() == {}
 
 
+def said_before_typing(home_assistant: HomeAssistant, dialog: Dialog) -> str:
+    """Return why the account is asked, which is not said as a mistake of the user."""
+    assert not dialog.screen["errors"]
+    where = f"camera.step.{dialog.screen['step_id']}.description"
+    assert home_assistant.texts("config_subentries")[where].startswith("{why}\n\n")
+    return dialog.screen["description_placeholders"]["why"]
+
+
+def refused_with(home_assistant: HomeAssistant, dialog: Dialog) -> str:
+    """Return what is said in red once an account was typed."""
+    [reason] = dialog.screen["errors"].values()
+    assert dialog.screen["description_placeholders"] == {"why": ""}
+    return home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+
+
 @then("I am told that its certificate is not trusted")
 def told_of_the_certificate(home_assistant: HomeAssistant, dialog: Dialog) -> None:
-    [reason] = dialog.screen["errors"].values()
-    told = home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+    told = said_before_typing(home_assistant, dialog)
     assert told.startswith("Home Assistant does not trust Frigate's certificate.")
-    assert "untick" in told
+    assert told.endswith("switch off the check of the certificate.")
     # And again to who only types the account.
     dialog.answer(**FRIGATE_ACCOUNT)
-    assert list(dialog.screen["errors"].values()) == [reason]
+    assert refused_with(home_assistant, dialog) == told
 
 
 def type_frigates_account(dialog: Dialog, **account: str) -> None:
     dialog.answer(**FRIGATE_ACCOUNT | account, verify_ssl=False)
 
 
-@when("I type it, and untick the check of the certificate")
+@when("I type it, and switch off the check of the certificate")
 def type_it(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     type_frigates_account(dialog)
     choose(dialog)
@@ -1297,7 +1323,7 @@ def nothing_left_to_ask(home_assistant: HomeAssistant) -> None:
     ] == []
 
 
-@when("I type a wrong one, and untick the check of the certificate")
+@when("I type a wrong one, and switch off the check of the certificate")
 def type_a_wrong_one(dialog: Dialog) -> None:
     type_frigates_account(dialog, password="wrong")
 
@@ -1305,8 +1331,7 @@ def type_a_wrong_one(dialog: Dialog) -> None:
 @then("I am told that Frigate refused the account")
 def told_that_frigate_refused(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     assert dialog.screen["step_id"] == "frigate_account"
-    [reason] = dialog.screen["errors"].values()
-    told = home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+    told = refused_with(home_assistant, dialog)
     assert told.startswith("Frigate refused this account.")
     assert frigate_cameras() == {}
 
@@ -1510,6 +1535,47 @@ def go_on_without_frigate(home_assistant: HomeAssistant, dialog: Dialog) -> None
 def frigate_no_longer_has_it() -> None:
     wait_for(lambda: not frigate_cameras(), "Frigate without the camera")
     assert ask_frigate("GET", "config")["go2rtc"]["streams"] == {}
+
+
+@then('Frigate still looks for people on "Garden"')
+def frigate_still_looks_on_the_other() -> None:
+    wait_for(
+        lambda: list(frigate_cameras()) == ["garden"], "Frigate without the camera"
+    )
+    camera = frigate_cameras()["garden"]
+    assert camera["detect"]["enabled"]
+    assert "person" in camera["objects"]["track"]
+    # It still reads the picture, now that it no longer counts the other camera.
+    wait_for(
+        lambda: (
+            list(counted := ask_frigate("GET", "stats")["cameras"]) == ["garden"]
+            and counted["garden"]["camera_fps"] > 0
+        ),
+        "Frigate's picture of the other camera",
+    )
+
+
+@then('Home Assistant still knows what "Garden" sees')
+def still_knows_what_the_other_sees(home_assistant: HomeAssistant) -> None:
+    def known() -> dict[str, str]:
+        return {
+            state["entity_id"]: state["state"]
+            for state in home_assistant.cameras(all_kinds=True)
+        }
+
+    # Until Home Assistant followed Frigate, nothing could be wrong yet.
+    wait_for(
+        lambda: "camera.front_door" not in known(), "Home Assistant without the camera"
+    )
+    people = "sensor.garden_person_count"
+    wait_for(
+        lambda: known().get(people, "unavailable") != "unavailable",
+        "What Frigate says of the other camera",
+        seconds=20,
+    )
+    assert known()["sensor.garden_review_status"] != "unavailable"
+    announce("frigate/garden/person", b"1", kept=False)
+    wait_for(lambda: known()[people] == "1", "The person in Home Assistant")
 
 
 def noticed(

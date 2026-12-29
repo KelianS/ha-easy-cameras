@@ -50,7 +50,7 @@ Feature: Frigate, for those who use it
     When I add the camera "Front door"
     Then I am asked for Frigate's account
     And I am told that its certificate is not trusted
-    When I type it, and untick the check of the certificate
+    When I type it, and switch off the check of the certificate
     Then Frigate has "Front door", and neither records it nor looks for anything
 
   Scenario: Go on without Frigate's account
@@ -63,7 +63,7 @@ Feature: Frigate, for those who use it
   Scenario: A wrong account for Frigate
     Given Frigate asks for an account
     When I add the camera "Front door"
-    And I type a wrong one, and untick the check of the certificate
+    And I type a wrong one, and switch off the check of the certificate
     Then I am told that Frigate refused the account
 
   Scenario: Frigate behind another sign-in
@@ -77,6 +77,13 @@ Feature: Frigate, for those who use it
     When I add the camera "Front door"
     And I remove "Front door"
     Then Frigate no longer has it
+
+  Scenario: Remove one camera of two
+    When I add the camera "Front door", and choose people
+    And I add the camera "Garden", and choose people
+    And I remove "Front door"
+    Then Frigate still looks for people on "Garden"
+    And Home Assistant still knows what "Garden" sees
 
   Scenario: Add a camera back without Easy Cameras
     When I add the camera "Front door"

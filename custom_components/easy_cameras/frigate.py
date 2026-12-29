@@ -52,6 +52,7 @@ ANSWER_SECONDS = 60
 
 # Frigate answers from a copy that can be 5 seconds old, unless asked this way.
 FRESH = {"X-Cache-Bypass": "1"}
+COPY_SECONDS = 5
 JSON = "application/json"
 
 NO_ACCOUNT = {CONF_USERNAME: "", CONF_PASSWORD: "", CONF_VERIFY_SSL: True}
@@ -93,6 +94,7 @@ class _Line:
 
     session: ClientSession
     signing_in: asyncio.Lock = field(default_factory=asyncio.Lock)
+    showing: asyncio.Lock = field(default_factory=asyncio.Lock)
     account: Mapping[str, Any] | None = None
     token: str | None = None
     refused: Mapping[str, Any] | None = None
@@ -246,7 +248,10 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
         },
     )
     await _async_forget_relays(hass, entry, relays)
-    await _async_show_change(hass, entry)
+    # Nobody waits for it: the camera is gone.
+    hass.async_create_background_task(
+        _async_show_change(hass, entry), f"{DOMAIN} shows that Frigate lost {camera}"
+    )
 
 
 async def _async_show_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -255,12 +260,29 @@ async def _async_show_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
     Only once Frigate took or lost a camera of ours, or looks for something else on
     it, because the user said so.
     """
-    await hass.services.async_call(
-        HOMEASSISTANT_DOMAIN,
-        "reload_config_entry",
-        {"entry_id": entry.entry_id},
-        blocking=True,
-    )
+    # Not while Frigate counts one it lost: no camera would have its sensors.
+    with suppress(CannotAdd, TimeoutError):
+        async with asyncio.timeout(ANSWER_SECONDS):
+            if await _async_counts_a_lost_one(hass, entry):
+                while await _async_counts_a_lost_one(hass, entry):
+                    await asyncio.sleep(1)
+                await asyncio.sleep(COPY_SECONDS)
+    if hass.config_entries.async_get_entry(entry.entry_id) is None:
+        return
+    async with _line(hass).showing:
+        await hass.services.async_call(
+            HOMEASSISTANT_DOMAIN,
+            "reload_config_entry",
+            {"entry_id": entry.entry_id},
+            blocking=True,
+        )
+
+
+async def _async_counts_a_lost_one(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Whether Frigate's figures, made every 15 seconds, have a camera it lost."""
+    counted = (await _async_ask(hass, entry, "get", "stats", quietly=True))["cameras"]
+    config = await _async_config(hass, entry, quietly=True)
+    return not counted.keys() <= config["cameras"].keys()
 
 
 async def async_look_for(
@@ -610,6 +632,9 @@ async def _async_ask(
     nothing of the request or of its failure is logged, but what was asked: quietly
     when it is asked often.
     """
+    async with _line(hass).showing:
+        # Not while its integration starts again because of us.
+        pass
     if entry.state is not ConfigEntryState.LOADED:
         raise CannotAdd("frigate")
     ours = hass.config_entries.async_entries(DOMAIN)
