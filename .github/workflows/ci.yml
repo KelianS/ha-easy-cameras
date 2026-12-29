@@ -50,7 +50,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Photograph the product
-        run: docker compose --profile screens up --build --scale tests=0 --exit-code-from screens
+        run: docker compose up --build --exit-code-from screens screens
       - name: Show what the containers said
         if: failure()
         run: docker compose logs --tail 200
