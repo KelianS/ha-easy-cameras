@@ -34,7 +34,6 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
-from homeassistant.helpers.translation import async_get_translations
 import probatio
 
 from . import cameras, frigate, onvif, page
@@ -103,23 +102,18 @@ async def _async_sign_in_to_frigate(
                 entry, data=entry.data | {CONF_FRIGATE_ACCOUNT: typed}
             )
             return None
-    # What is known before anything is typed is no mistake of the user's.
-    why = ""
-    if is_news := typed is None and flow.kept_out != "frigate_refused":
-        texts = await async_get_translations(
-            flow.hass, flow.hass.config.language, "config", {DOMAIN}
-        )
-        why = texts[f"component.{DOMAIN}.config.error.{flow.kept_out}"]
+    # What is known before anything is typed is no mistake of the user's: it is said
+    # in the words of a step of its own.
+    is_refused = typed is not None or flow.kept_out == "frigate_refused"
     # With all but the password of the last one.
     known = dict(typed or entry.data.get(CONF_FRIGATE_ACCOUNT, {}))
     known.pop(CONF_PASSWORD, None)
     return flow.async_show_form(
-        step_id="frigate_account",
+        step_id="frigate_account" if is_refused else flow.kept_out,
         data_schema=flow.add_suggested_values_to_schema(
             probatio.Schema(FRIGATE_ACCOUNT | way_out), known
         ),
-        description_placeholders={"why": why},
-        errors=None if is_news else {"base": flow.kept_out},
+        errors={"base": flow.kept_out} if is_refused else None,
     )
 
 
@@ -158,6 +152,8 @@ class EasyCamerasConfigFlow(ConfigFlow, domain=DOMAIN):
         if asks := await _async_sign_in_to_frigate(self, entry, user_input, {}):
             return asks
         return self.async_abort(reason="reauth_successful")
+
+    async_step_frigate_certificate = async_step_frigate_account
 
     async def async_on_create_entry(self, result: ConfigFlowResult) -> ConfigFlowResult:
         """Go on with the first camera, and tell of the page."""
@@ -416,6 +412,9 @@ class CameraFlow(ConfigSubentryFlow):
             return asks
         self._forget_frigates_account()
         return await self.async_step_finish()
+
+    async_step_frigate_certificate = async_step_frigate_account
+    async_step_frigate_behind_another = async_step_frigate_account
 
     def _forget_frigates_account(self) -> None:
         """Answered here: nothing is left to ask on Home Assistant's own pages."""

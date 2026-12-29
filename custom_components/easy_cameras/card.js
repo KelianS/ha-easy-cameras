@@ -236,6 +236,15 @@ const whatWasSeen = ({ title, frigate }) => {
   return { name, kind: label, at: start_time, score: data?.top_score };
 };
 
+// Asked once for all the cards of a page: while Home Assistant fetches them for the
+// first, it answers the others without them.
+const words = {};
+const theWords = (hass, which) =>
+  (words[`${hass.locale.language} ${which}`] ??= hass.loadBackendTranslation(
+    which,
+    DOMAIN,
+  ));
+
 // Look closer at what `stage` holds: two fingers, the wheel, or two presses. Then a
 // drag moves it. While it is whole, one finger scrolls the page and a press goes through.
 function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
@@ -419,8 +428,8 @@ class Camera extends HTMLElement {
         .callWS({ type: `${DOMAIN}/camera`, entity: config.entity })
         .catch(() => null),
       window.loadCardHelpers(),
-      hass.loadBackendTranslation("common", DOMAIN),
-      hass.loadBackendTranslation("selector", DOMAIN),
+      theWords(hass, "common"),
+      theWords(hass, "selector"),
     ]);
     if (config !== this.config) return;
     // Home Assistant is starting.
@@ -587,7 +596,8 @@ class Camera extends HTMLElement {
   offered() {
     const { offer } = this.about;
     if (!offer) return [];
-    const why = make("p", { textContent: this.word(`offer_${offer}`) });
+    const what = offer === "connect" ? "offer_connect" : "offer";
+    const why = make("p", { textContent: this.word(what) });
     if (offer !== "send") return [why];
     const send = this.helpers.createCardElement({
       type: "button",
@@ -638,8 +648,9 @@ class Camera extends HTMLElement {
     // Frigate's picture spares the camera.
     const pictures = [state(recording) === "on" && frigates, this.own];
     const picture =
-      state(answers) !== "off" &&
-      pictures.find((entity) => entity && isThere(entity));
+      (state(answers) !== "off" &&
+        pictures.find((entity) => entity && isThere(entity))) ||
+      null;
     this.controls.hidden = !picture;
     this.gone.hidden = !!picture;
     if (this.switch && !this.switch.isAsked) {

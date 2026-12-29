@@ -29,8 +29,7 @@
     "no_clip": "Frigate does not have this video, or not any more.",
     "elsewhere": "Open its videos in Media",
     "unknown": "Home Assistant has no camera {entity}.",
-    "offer_none": "This camera is not recorded. With Frigate, you would watch here what it saw.",
-    "offer_send": "This camera is not recorded. With Frigate, you would watch here what it saw.",
+    "offer": "This camera is not recorded. With Frigate, you would watch here what it saw.",
     "offer_connect": "This camera is not recorded. With Frigate, which is free, you would watch here what it saw. The Cameras page says how to install it.",
     "seen_person": "Person",
     "seen_dog": "Dog",
@@ -67,7 +66,16 @@
       },
       "frigate_account": {
         "title": "Sign in to Frigate",
-        "description": "{why}\n\nUse the account you open Frigate with. It must be an administrator's.",
+        "description": "Frigate asks for an account: the one you open it with. It must be an administrator's.",
+        "data": {
+          "username": "Username",
+          "password": "Password",
+          "verify_ssl": "Check Frigate's certificate"
+        }
+      },
+      "frigate_certificate": {
+        "title": "Sign in to Frigate",
+        "description": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.\n\nUse the account you open Frigate with. It must be an administrator's.",
         "data": {
           "username": "Username",
           "password": "Password",
@@ -129,7 +137,27 @@
         },
         "frigate_account": {
           "title": "Sign in to Frigate",
-          "description": "{why}\n\nUse the account you open Frigate with. It must be an administrator's.",
+          "description": "Frigate asks for an account: the one you open it with. It must be an administrator's.",
+          "data": {
+            "username": "Username",
+            "password": "Password",
+            "verify_ssl": "Check Frigate's certificate",
+            "without_frigate": "Go on without Frigate"
+          }
+        },
+        "frigate_certificate": {
+          "title": "Sign in to Frigate",
+          "description": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.\n\nUse the account you open Frigate with. It must be an administrator's.",
+          "data": {
+            "username": "Username",
+            "password": "Password",
+            "verify_ssl": "Check Frigate's certificate",
+            "without_frigate": "Go on without Frigate"
+          }
+        },
+        "frigate_behind_another": {
+          "title": "Sign in to Frigate",
+          "description": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it.",
           "data": {
             "username": "Username",
             "password": "Password",

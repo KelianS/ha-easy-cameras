@@ -29,8 +29,7 @@
     "no_clip": "Frigate n'a pas, ou plus, cette vidéo.",
     "elsewhere": "Ouvrir ses vidéos dans Médias",
     "unknown": "Home Assistant n'a pas de caméra {entity}.",
-    "offer_none": "Cette caméra n'est pas enregistrée. Avec Frigate, vous reverriez ici, en vidéo, ce qu'elle a vu.",
-    "offer_send": "Cette caméra n'est pas enregistrée. Avec Frigate, vous reverriez ici, en vidéo, ce qu'elle a vu.",
+    "offer": "Cette caméra n'est pas enregistrée. Avec Frigate, vous reverriez ici, en vidéo, ce qu'elle a vu.",
     "offer_connect": "Cette caméra n'est pas enregistrée. Avec Frigate, un logiciel gratuit, vous reverriez ici, en vidéo, ce qu'elle a vu. La page Caméras dit comment l'installer.",
     "seen_person": "Personne",
     "seen_dog": "Chien",
@@ -67,7 +66,16 @@
       },
       "frigate_account": {
         "title": "Se connecter à Frigate",
-        "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+        "description": "Frigate demande un compte : celui avec lequel vous l'ouvrez. Il doit être administrateur.",
+        "data": {
+          "username": "Nom d'utilisateur",
+          "password": "Mot de passe",
+          "verify_ssl": "Vérifier le certificat de Frigate"
+        }
+      },
+      "frigate_certificate": {
+        "title": "Se connecter à Frigate",
+        "description": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : désactivez la vérification du certificat.\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
         "data": {
           "username": "Nom d'utilisateur",
           "password": "Mot de passe",
@@ -129,7 +137,27 @@
         },
         "frigate_account": {
           "title": "Se connecter à Frigate",
-          "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+          "description": "Frigate demande un compte : celui avec lequel vous l'ouvrez. Il doit être administrateur.",
+          "data": {
+            "username": "Nom d'utilisateur",
+            "password": "Mot de passe",
+            "verify_ssl": "Vérifier le certificat de Frigate",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        },
+        "frigate_certificate": {
+          "title": "Se connecter à Frigate",
+          "description": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : désactivez la vérification du certificat.\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+          "data": {
+            "username": "Nom d'utilisateur",
+            "password": "Mot de passe",
+            "verify_ssl": "Vérifier le certificat de Frigate",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        },
+        "frigate_behind_another": {
+          "title": "Se connecter à Frigate",
+          "description": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer.",
           "data": {
             "username": "Nom d'utilisateur",
             "password": "Mot de passe",

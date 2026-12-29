@@ -19,16 +19,23 @@ from conftest import (
 from PIL import Image, ImageDraw
 from playwright.sync_api import Browser, Page
 import pytest
-from test_specs import ACCOUNT, films, frigate_is_connected, installed
+from test_specs import (
+    ACCOUNT,
+    films,
+    frigate_is_connected,
+    has_a_picture,
+    installed,
+)
 
 SCREENS = Path("/screens")
 PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
 
 # What moves between two runs of the same code. Beside each picture, the same without them
 # tells whether the screen changed: `<screen>.still.png`.
-MOVES = """video, ha-markdown-element img, hui-timestamp-display, .day img, .day small {
-    visibility: hidden
-}"""
+MOVES = """
+    hui-timestamp-display, .stage > video { visibility: hidden }
+    .day img, .day small { visibility: hidden }
+"""
 ADDRESS = r"\d+(\.\d+){3}"
 FORGET = """(all, moves) => all.forEach(one => {
     one.textContent = one.textContent.replace(RegExp(moves), "")
@@ -75,7 +82,7 @@ def shoot(page: Page, screen: str, *there: str) -> None:
 
 
 def person() -> bytes:
-    """Draw the photo Frigate cuts around a person: nobody walks by a test pattern."""
+    """Draw the photo Frigate cuts around a person: nobody walks by a photograph."""
     photo = Image.new("RGB", (120, 270), "#cfd8dc")
     draw = ImageDraw.Draw(photo)
     draw.ellipse((40, 40, 80, 80), fill="#455a64")
@@ -160,7 +167,8 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     shoot(page, f"{language}/looks-for", "dialog[open]")
     page.locator("dialog [type=submit]").click()
     [camera] = wait_for(frigate_cameras, "The camera in Frigate")
-    # Nothing walks by a test pattern: Frigate is told what it saw.
+    has_a_picture(camera)
+    # Nothing walks by a photograph: Frigate is told what it saw.
     for seen in ("car", "cat"):
         ask_frigate("POST", f"events/{camera}/{seen}/create", json={"duration": 1})
     wait_for(lambda: films(camera, "person"), "The video of the person")

@@ -33,6 +33,7 @@ from homeassistant.const import (
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
@@ -96,6 +97,12 @@ class _Line:
 
     session: ClientSession
     signing_in: asyncio.Lock = field(default_factory=asyncio.Lock)
+    changing: asyncio.Lock = field(default_factory=asyncio.Lock)
+    # The reload of its integration that waits, until when, and whether Frigate's
+    # figures were up to date when last seen.
+    reload: asyncio.Task[None] | None = None
+    deadline: float = 0
+    settled: bool = True
     showing: asyncio.Lock = field(default_factory=asyncio.Lock)
     account: Mapping[str, Any] | None = None
     token: str | None = None
@@ -230,7 +237,7 @@ async def async_add(
         await _async_set(hass, entry, camera, "enabled", on=bool(looks_for))
         for kept in ("recordings", "snapshots"):
             await _async_set(hass, entry, camera, kept, on=True)
-    await _async_show_change(hass, entry)
+    await asyncio.shield(_show_change(hass))
     return camera, True
 
 
@@ -265,42 +272,84 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
             "go2rtc": {"streams": dict.fromkeys(relays, "")},
         },
     )
+    _line(hass).settled = False
     await _async_forget_relays(hass, entry, relays)
     # Nobody waits for it: the camera is gone.
-    hass.async_create_background_task(
-        _async_show_change(hass, entry), f"{DOMAIN} shows that Frigate lost {camera}"
-    )
+    _show_change(hass)
 
 
-async def _async_show_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
+@callback
+def _show_change(hass: HomeAssistant) -> asyncio.Task[None]:
     """Have Frigate's integration list its cameras again: it only does as it starts.
 
     Only once Frigate took or lost a camera of ours, or looks for something else on
-    it, because the user said so.
+    it, because the user said so. All that changes while the reload waits is shown by
+    that one.
     """
-    # Not while Frigate counts one it lost: no camera would have its sensors.
-    with suppress(CannotAdd, TimeoutError):
-        async with asyncio.timeout(ANSWER_SECONDS):
-            if await _async_counts_a_lost_one(hass, entry):
-                while await _async_counts_a_lost_one(hass, entry):
-                    await asyncio.sleep(1)
-                await asyncio.sleep(COPY_SECONDS)
-    if hass.config_entries.async_get_entry(entry.entry_id) is None:
-        return
-    async with _line(hass).showing:
-        await hass.services.async_call(
-            HOMEASSISTANT_DOMAIN,
-            "reload_config_entry",
-            {"entry_id": entry.entry_id},
-            blocking=True,
+    line = _line(hass)
+    line.deadline = hass.loop.time() + ANSWER_SECONDS
+    if line.reload is None:
+        line.reload = hass.async_create_background_task(
+            _async_show_changes(hass),
+            f"{DOMAIN} shows the cameras of Frigate",
+            eager_start=False,
         )
+    return line.reload
 
 
-async def _async_counts_a_lost_one(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Whether Frigate's figures, made every 15 seconds, have a camera it lost."""
-    counted = (await _async_ask(hass, entry, "get", "stats", quietly=True))["cameras"]
-    config = await _async_config(hass, entry, quietly=True)
-    return not counted.keys() <= config["cameras"].keys()
+async def _async_show_changes(hass: HomeAssistant) -> None:
+    """Reload Frigate's integration, once its figures have no camera Frigate lost.
+
+    Before, it would start without the sensors of every camera.
+    """
+    line = _line(hass)
+    while entry := connected(hass):
+        async with line.changing:
+            forgotten = await _async_forgot_the_lost(hass, entry, line.deadline)
+            is_late = hass.loop.time() >= line.deadline
+            if is_late or (forgotten and line.settled):
+                line.reload, line.settled = None, True
+                if not forgotten:
+                    LOGGER.warning(
+                        "Frigate did not say in time that it forgot a camera: if "
+                        "sensors are missing, reload its integration"
+                    )
+                await _async_reload(hass, entry)
+                return
+            line.settled = forgotten
+        # Its integration may be given a copy of the figures from before.
+        await asyncio.sleep(COPY_SECONDS if forgotten else 1)
+    line.reload, line.settled = None, True
+
+
+async def _async_forgot_the_lost(
+    hass: HomeAssistant, entry: ConfigEntry, deadline: float
+) -> bool:
+    """Whether Frigate says that its figures, made every 15 seconds, are up to date."""
+    try:
+        async with asyncio.timeout_at(deadline):
+            stats = await _async_ask(hass, entry, "get", "stats", quietly=True)
+            config = await _async_config(hass, entry, quietly=True)
+            return stats["cameras"].keys() <= config["cameras"].keys()
+    except CannotAdd, KeyError, TimeoutError:
+        return False
+
+
+async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    async with _line(hass).showing:
+        try:
+            await hass.services.async_call(
+                HOMEASSISTANT_DOMAIN,
+                "reload_config_entry",
+                {"entry_id": entry.entry_id},
+                blocking=True,
+            )
+        except (HomeAssistantError, ValueError) as err:
+            LOGGER.warning(
+                "Home Assistant did not reload Frigate's integration (%s): reload it "
+                "to see the cameras Frigate has now",
+                type(err).__name__,
+            )
 
 
 async def async_look_for(
@@ -317,7 +366,7 @@ async def async_look_for(
         f"config/cameras/{camera}/objects",
         {"cameras": {camera: {"objects": {"track": kinds}}}},
     )
-    await _async_show_change(hass, entry)
+    await asyncio.shield(_show_change(hass))
 
 
 async def async_watches(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> Watch:
@@ -516,9 +565,11 @@ async def _async_change(
     hass: HomeAssistant, entry: ConfigEntry, topic: str, changes: dict[str, Any]
 ) -> None:
     """Change Frigate's configuration, before its integration reads it again."""
-    await _async_write(hass, entry, topic, changes)
-    # Renew that copy.
-    await _async_config(hass, entry)
+    # Not between a look at Frigate's figures and the reload that follows.
+    async with _line(hass).changing:
+        await _async_write(hass, entry, topic, changes)
+        # Renew that copy.
+        await _async_config(hass, entry)
 
 
 async def _async_write(
