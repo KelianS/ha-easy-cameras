@@ -57,7 +57,7 @@
       },
       "frigate_account": {
         "title": "Se connecter à Frigate",
-        "description": "Utilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+        "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
         "data": {
           "username": "Nom d'utilisateur",
           "password": "Mot de passe",
@@ -68,7 +68,7 @@
     "error": {
       "frigate": "Frigate ne répond pas. Frigate tourne-t-il ?",
       "frigate_account": "Frigate demande un compte.",
-      "frigate_certificate": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : décochez la vérification ci-dessous.",
+      "frigate_certificate": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : désactivez la vérification du certificat.",
       "frigate_refused": "Frigate a refusé ce compte. Vérifiez le nom d'utilisateur et le mot de passe, et que ce compte est administrateur.",
       "frigate_behind_another": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer."
     },
@@ -119,7 +119,7 @@
         },
         "frigate_account": {
           "title": "Se connecter à Frigate",
-          "description": "Utilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+          "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
           "data": {
             "username": "Nom d'utilisateur",
             "password": "Mot de passe",
@@ -147,7 +147,7 @@
         "unexpected": "L'intégration ONVIF de Home Assistant a répondu quelque chose d'inattendu. La caméra n'a pas été ajoutée.",
         "onvif_error": "L'intégration ONVIF de Home Assistant n'arrive pas à lire ce que répond cette caméra. Easy Cameras ne sait pas encore l'ajouter.",
         "frigate_account": "Frigate demande un compte.",
-        "frigate_certificate": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : décochez la vérification ci-dessous.",
+        "frigate_certificate": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : désactivez la vérification du certificat.",
         "frigate_refused": "Frigate a refusé ce compte. Vérifiez le nom d'utilisateur et le mot de passe, et que ce compte est administrateur.",
         "frigate": "Frigate ne répond pas. Frigate tourne-t-il ?",
         "frigate_behind_another": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer."
@@ -195,11 +195,11 @@
         "step": {
           "confirm": {
             "title": "Demander maintenant ?",
-            "description": "Easy Cameras ne sait pas encore si cette caméra peut tourner, ni où est sa vidéo légère pour Frigate : {names}. Vérifiez qu'elle est allumée, puis validez : Easy Cameras lui demande une seule fois."
+            "description": "{names} : Easy Cameras veut savoir s'il faut afficher des flèches pour tourner, et quelle vidéo donner à Frigate. Vérifiez que tout est allumé, puis validez."
           }
         },
         "abort": {
-          "no_answer": "Pas de réponse de {names}. L'image marche toujours. Vous pourrez réessayer quand vous voulez."
+          "no_answer": "{names} : pas de réponse. L'image marche toujours. Vous pourrez réessayer quand vous voulez."
         }
       }
     },

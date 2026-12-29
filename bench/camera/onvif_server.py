@@ -10,6 +10,7 @@ on the camera: see Control.
 """
 
 import base64
+import contextlib
 from datetime import UTC, datetime
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +18,7 @@ import json
 from pathlib import Path
 import re
 import socket
+import socketserver
 import struct
 import sys
 import threading
@@ -27,6 +29,10 @@ CONTROL_PORT = 9999
 USERNAME = "fixture-user"
 PASSWORD = "fixture-pass"
 RECORDED_HOST = "192.0.2.10"
+RECORDED_SERIAL, ANOTHER_SERIAL = "FIXTURESERIAL0001", "FIXTURESERIAL0002"
+
+# The first camera, whose picture the one without any can borrow.
+LENDER = ("camera", 554)
 
 SOAP = "{http://www.w3.org/2003/05/soap-envelope}"
 
@@ -129,6 +135,7 @@ class Camera:
         self.moves: list[list[str | float]] = []
         self.turns = True
         self.says_all = True
+        self.is_another = False
         self._answers: dict[str, tuple[str, Answer]] = {}
         self._open_actions: set[str] = set()
         self._refusal: Answer
@@ -176,6 +183,8 @@ class Camera:
         # Only the first stream was recorded. The other one is its neighbour.
         if request.action == STREAM_ACTION and not request.asks_for("profile_1"):
             body = body.replace("/stream1", "/stream2").replace("ch00_1", "ch00_0")
+        if self.is_another:
+            body = body.replace(RECORDED_SERIAL, ANOTHER_SERIAL)
         return Answer(status, body.replace(RECORDED_HOST, host))
 
 
@@ -202,16 +211,39 @@ class Handler(BaseHTTPRequestHandler):
         _send(self, status, body, "application/soap+xml; charset=utf-8")
 
 
+class BorrowedPicture(socketserver.BaseRequestHandler):
+    """The picture of the first camera, given as its own."""
+
+    def handle(self) -> None:
+        """Stand between who looks and the first camera."""
+        with socket.create_connection(LENDER) as lender:
+            threading.Thread(
+                target=_copy, args=(lender, self.request), daemon=True
+            ).start()
+            _copy(self.request, lender)
+
+
+def _copy(source: socket.socket, target: socket.socket) -> None:
+    with contextlib.suppress(OSError):
+        while data := source.recv(65536):
+            target.sendall(data)
+    for end in (source, target):
+        with contextlib.suppress(OSError):
+            end.shutdown(socket.SHUT_RDWR)
+
+
 class Control(BaseHTTPRequestHandler):
     """The bench's hand on the camera."""
 
     camera: Camera
     power: ThreadingHTTPServer | None = None
+    picture: socketserver.ThreadingTCPServer | None = None
 
     def do_GET(self) -> None:
         """Switch the camera (/on, /off), or read /refusals and /moves.
 
-        Or bolt it (/fixed), or keep it from saying where its small picture is (/shy).
+        Or bolt it (/fixed), or keep it from saying where its small picture is (/shy),
+        or make a second whole camera of the one that has no picture (/another).
         """
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
@@ -221,6 +253,17 @@ class Control(BaseHTTPRequestHandler):
             self.camera.turns = self.path != "/fixed"
             self.camera.says_all = self.path != "/shy"
             return _send(self, 200, "", "text/plain")
+        if self.path == "/another":
+            self.camera.is_another = True
+            Control.picture = socketserver.ThreadingTCPServer(
+                ("", LENDER[1]), BorrowedPicture
+            )
+            threading.Thread(target=Control.picture.serve_forever, daemon=True).start()
+            return _send(self, 200, "", "text/plain")
+        if Control.picture:
+            Control.picture.shutdown()
+            Control.picture.server_close()
+            Control.picture = None
         if Control.power:
             Control.power.shutdown()
             Control.power.server_close()
@@ -232,6 +275,7 @@ class Control(BaseHTTPRequestHandler):
         self.camera.moves = []
         self.camera.turns = True
         self.camera.says_all = True
+        self.camera.is_another = False
         return _send(self, 200, "", "text/plain")
 
 
@@ -259,6 +303,8 @@ def announce(port: int) -> None:
 
 
 if __name__ == "__main__":
+    socketserver.ThreadingTCPServer.allow_reuse_address = True
+    socketserver.ThreadingTCPServer.daemon_threads = True
     Handler.camera = Control.camera = Camera(Path(sys.argv[1]))
     if "--quiet" not in sys.argv:
         threading.Thread(
