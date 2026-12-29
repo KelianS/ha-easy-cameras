@@ -363,8 +363,8 @@ def switch_recording(
 # On a dashboard of my own
 
 
-@when('I add the Easy Cameras card to my dashboard, for "Front door"')
-def add_the_card_to_my_dashboard(home_assistant: HomeAssistant, phone: Page) -> None:
+def make_my_dashboard(home_assistant: HomeAssistant, *cards: dict[str, Any]) -> None:
+    """Make a dashboard by hand."""
     home_assistant.ask(
         "lovelace/dashboards/create",
         url_path=OWN_DASHBOARD,
@@ -377,9 +377,16 @@ def add_the_card_to_my_dashboard(home_assistant: HomeAssistant, phone: Page) -> 
         "lovelace/config/save",
         url_path=OWN_DASHBOARD,
         config={
-            "views": [{"type": "sections", "sections": [{"type": "grid", "cards": []}]}]
+            "views": [
+                {"type": "sections", "sections": [{"type": "grid", "cards": cards}]}
+            ]
         },
     )
+
+
+@when('I add the Easy Cameras card to my dashboard, for "Front door"')
+def add_the_card_to_my_dashboard(home_assistant: HomeAssistant, phone: Page) -> None:
+    make_my_dashboard(home_assistant)
     phone.goto(f"{HOME_ASSISTANT}/{OWN_DASHBOARD}?edit=1")
     phone.locator("hui-grid-section .add").tap(timeout=OPENS)
     phone.get_by_role("tab", name="By card").tap()

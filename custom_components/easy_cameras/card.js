@@ -221,6 +221,12 @@ const whatWasSeen = ({ title, frigate }) => {
   return { name, kind: label, at: start_time, score: data?.top_score };
 };
 
+// Asked once for all the cards of a page: while Home Assistant fetches them for the
+// first, it answers the others without them.
+const words = {};
+const theWords = (hass) =>
+  (words[hass.locale.language] ??= hass.loadBackendTranslation("common", DOMAIN));
+
 // Look closer at what `stage` holds: two fingers, the wheel, or two presses. Then a
 // drag moves it. While it is whole, one finger scrolls the page and a press goes through.
 function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
@@ -404,7 +410,7 @@ class Camera extends HTMLElement {
         .callWS({ type: `${DOMAIN}/camera`, entity: config.entity })
         .catch(() => null),
       window.loadCardHelpers(),
-      hass.loadBackendTranslation("common", DOMAIN),
+      theWords(hass),
     ]);
     if (config !== this.config) return;
     // Home Assistant is starting.

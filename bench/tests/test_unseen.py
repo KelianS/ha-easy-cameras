@@ -3,15 +3,23 @@
 import re
 import time
 
-from camera_view import recording, switch_recording
+from camera_view import (
+    CARD,
+    OPENS,
+    OWN_DASHBOARD,
+    make_my_dashboard,
+    recording,
+    switch_recording,
+)
 from conftest import (
     FRIGATE_ACCOUNT,
+    HOME_ASSISTANT,
     FrigateLine,
     HomeAssistant,
     ask_frigate,
     wait_for,
 )
-from playwright.sync_api import Page
+from playwright.sync_api import Page, expect
 from test_specs import (
     NAME,
     add_another_camera,
@@ -74,6 +82,24 @@ def test_page_notice_should_stay_when_the_page_opens_for_someone_else(
     assert home_assistant.notices("add_page") != []
     page(home_assistant)
     assert home_assistant.notices("add_page") == []
+
+
+def test_cards_should_all_have_their_words_when_they_open_together(
+    home_assistant: HomeAssistant, phone: Page
+) -> None:
+    installed(home_assistant)
+    add_the_camera(home_assistant)
+    camera = home_assistant.cameras()[0]["entity_id"]
+    make_my_dashboard(
+        home_assistant, *[{"type": f"custom:{CARD}", "entity": camera}] * 2
+    )
+
+    phone.goto(f"{HOME_ASSISTANT}/{OWN_DASHBOARD}")
+
+    arrows = phone.locator(f"{CARD} .left")
+    expect(arrows).to_have_count(2, timeout=OPENS)
+    for arrow in arrows.all():
+        expect(arrow).to_have_accessible_name("Turn left")
 
 
 def counted() -> list[str]:
