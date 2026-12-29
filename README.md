@@ -31,6 +31,27 @@ The camera is then in Home Assistant, in Frigate if you use it, and on a ready-m
 Everything happens inside Home Assistant, with its own screens and one card of Easy Cameras, to look
 at a camera. There is no separate app, no embedded web page and no extra account.
 
+## Features
+
+<p align="center">
+  <img width="30%" align="top" alt="One camera: live, with its arrows and its recording" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/view.png">
+  <img width="30%" align="top" alt="What the camera saw, by day" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/detections.png">
+  <img width="30%" align="top" alt="Choosing what Frigate looks for" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/looks-for.png">
+</p>
+
+- The **Cameras** page shows each camera live, with one fact beside its name: when something was
+  last seen, **Not recorded** or **Does not answer**.
+- Press a camera to watch it: zoom in (press twice to see it whole again) or go **Full screen**.
+  If it can turn, press an arrow for one step, or hold it to go on.
+- With [Frigate](https://frigate.video), you choose what each camera looks for: people, cars,
+  cats... A new one is not recorded until you do. Those Frigate already had stay as they were.
+- **Detections** lists what was last seen, by day. Press one to play its video in place of the live
+  picture, or open **All its videos**.
+- **Record and detect** pauses a camera. It is a switch in Home Assistant too: an automation can
+  stop recording when you are home.
+- An automation can also start when **Something is seen**, on the camera and for the kinds you
+  choose.
+
 ## How it works
 
 Easy Cameras does not replace what already works. It sets it up for you and connects the pieces.
@@ -45,8 +66,7 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
 
-With Frigate, you choose what a camera is recorded for: people, cars, cats. A new one is not recorded
-until you do, and those Frigate already had stay as they were. Easy Cameras signs in with the account you give it if Frigate asks for one, has
+Easy Cameras signs in to Frigate with the account you give it if Frigate asks for one, has
 Frigate's integration start again after a camera is added, removed or looks for something else, and
 hides one of the two pictures of a camera that Frigate has, so that you see it once.
 
@@ -55,7 +75,7 @@ hides one of the two pictures of a camera that Frigate has, so that you see it o
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
 - [x] Add an ONVIF camera from start to finish
 - [ ] Tapo and iCSee cameras, and hide the picture where the camera itself can
-- [x] Every day, from the Cameras page: turn the camera, last thing seen, clips, recording, what to look for
+- [x] The Cameras page: turn the camera, last thing seen, clips, recording, what to look for
 - [ ] V380 cameras
 - [ ] Release on the Home Assistant Marketplace
 
