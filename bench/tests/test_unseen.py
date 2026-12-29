@@ -124,7 +124,10 @@ def does_what_was_chosen(kinds: list[str]) -> None:
     camera = frigate_cameras()["front_door"]
     assert camera["objects"]["track"] == kinds
     assert camera["enabled"] is bool(kinds)
-    assert bool(readers_of_the_small_picture()) is bool(kinds)
+    if kinds:
+        wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
+    else:
+        assert not readers_of_the_small_picture()
 
 
 def test_choice_should_hold_when_it_is_saved_again_after_a_failure(
