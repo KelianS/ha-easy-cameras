@@ -1,7 +1,7 @@
 """Whether Frigate records each camera: what Frigate answers, not what we asked."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
 from datetime import timedelta
 from typing import Any
 
@@ -68,7 +68,7 @@ class Recording(SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Record what the user chose."""
         is_admin = await self._async_by_an_administrator()
-        with self._told():
+        async with self._command():
             await async_record(self.hass, self._camera, is_admin=is_admin)
 
     async def _async_by_an_administrator(self) -> bool:
@@ -80,7 +80,7 @@ class Recording(SwitchEntity):
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Stop Frigate from looking at the camera: nothing of it is kept."""
-        with self._told():
+        async with self._command():
             await frigate.async_record(
                 self.hass,
                 frigate.running(self.hass),
@@ -111,11 +111,14 @@ class Recording(SwitchEntity):
             self._page.async_refresh()
         self._attr_available = True
 
-    @contextmanager
-    def _told(self) -> Iterator[None]:
-        """Say why Frigate did not do what a press asked."""
+    @asynccontextmanager
+    async def _command(self) -> AsyncGenerator[None]:
+        """Do what a press asks after what came before, or say why Frigate did not."""
         try:
-            yield
+            async with frigate.async_command(
+                self.hass, self._camera.data[CONF_FRIGATE]
+            ):
+                yield
         except CannotAdd as err:
             why = frigate.told(err.reason, "recording_not_changed")
             is_ours = self._camera.data[CONF_FRIGATE_IS_OURS]

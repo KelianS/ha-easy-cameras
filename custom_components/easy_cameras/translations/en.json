@@ -52,6 +52,7 @@
     "looks_for_others": "Something else",
     "cancel": "Cancel",
     "save": "Save",
+    "saving": "Frigate is applying your choice. It can take a few seconds.",
     "looks_for_now": "Frigate looks for",
     "looks_for_nothing": "Nothing",
     "change": "Change",
@@ -173,6 +174,14 @@
             "without_frigate": "Go on without Frigate"
           }
         },
+        "frigate_left": {
+          "title": "Frigate stopped answering",
+          "description": "It may have taken the camera all the same, and be recording it. Easy Cameras takes the camera back out as soon as Frigate answers. The camera works in Home Assistant.",
+          "menu_options": {
+            "finish": "Try again",
+            "without_frigate": "Go on without Frigate"
+          }
+        },
         "looks_for": {
           "title": "What should Frigate look for?",
           "description": "Frigate records the camera {name} only when it sees what you tick. Tick nothing, and it leaves the camera alone. You can change your mind later, in the camera's view.",
@@ -244,6 +253,10 @@
       "title": "Frigate still has the camera {name}",
       "description": "Frigate did not answer when you removed it. Remove the camera `{camera}` in Frigate."
     },
+    "left_in_frigate": {
+      "title": "Frigate may be recording the camera {name}",
+      "description": "Frigate stopped answering while it took this camera. Easy Cameras takes the camera back out as soon as Frigate answers, and this notice goes away. You can also remove the camera `{camera}` in Frigate."
+    },
     "ask_cameras": {
       "title": "Easy Cameras has a question for {names}",
       "fix_flow": {
@@ -295,6 +308,9 @@
     "not_sent_frigate": {
       "message": "Frigate did not take the camera {name}. Is Frigate running?"
     },
+    "not_sent_left": {
+      "message": "Frigate stopped answering while it took the camera {name}: it may be recording it. Easy Cameras takes the camera back out as soon as Frigate answers."
+    },
     "frigate_kept_out": {
       "message": "Frigate asks Easy Cameras to sign in. Do it in Settings, Devices & services, Easy Cameras, then try again."
     },
@@ -321,6 +337,12 @@
     },
     "choice_not_changed": {
       "message": "Frigate did not change what it looks for with the camera {name}. Is Frigate running?"
+    },
+    "choice_not_started": {
+      "message": "Your choice for the camera {name} is saved, but Frigate has not begun to record it. Save it again in a moment."
+    },
+    "choice_not_stopped": {
+      "message": "Your choice for the camera {name} is saved, but Frigate has not left the camera alone yet. Save it again in a moment."
     },
     "frigate_had_it": {
       "message": "Frigate already had the camera {name}: change what it looks for in Frigate."

@@ -19,9 +19,8 @@ const STYLE = `
   form { background: inherit }
   h2 { margin: 0; font-size: 1.4em; font-weight: 400 }
   p { margin: 12px 0; line-height: 1.5; color: var(--secondary-text-color) }
-  [role=alert] {
-    flex: 1 0 100%; margin: 0; white-space: pre-line; color: var(--error-color);
-  }
+  [role=alert], [role=status] { flex: 1 0 100%; margin: 0; white-space: pre-line }
+  [role=alert] { color: var(--error-color) }
   label, summary {
     display: flex; align-items: center; gap: 16px; min-height: 44px;
     cursor: pointer;
@@ -97,6 +96,16 @@ async function ask(hass, entity) {
     onclick: () => dialog.close(),
   });
   const save = make("button", { type: "submit", textContent: word("save") });
+  const status = make("p", { role: "status" });
+  let isSaving = false;
+  // Frigate has it by then: nobody leaves before it answers.
+  const saving = (is) => {
+    isSaving = is;
+    status.textContent = is ? word("saving") : "";
+    dialog.closedBy = is ? "none" : "closerequest";
+    // Home Assistant replaces `form.elements` with one that cannot be read here.
+    for (const one of form.querySelectorAll("input, button")) one.disabled = is;
+  };
   const title = make("h2", { textContent: word("looks_for") });
   const form = make("form", {}, title);
   if (known.error) alert.textContent = why(known.error);
@@ -111,19 +120,21 @@ async function ask(hass, entity) {
         ...known.others.map(choice),
       ),
     );
-  form.append(make("div", {}, alert, cancel, ...(known.error ? [] : [save])));
+  form.append(make("div", {}, status, alert, cancel, ...(known.error ? [] : [save])));
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const ticked = [...form.querySelectorAll("input:checked")];
-    save.disabled = true;
+    const kinds = ticked.map(({ value }) => value);
     alert.textContent = "";
+    saving(true);
     try {
       const { told } = await hass.callWS({
         type: `${DOMAIN}/look_for`,
         entity,
-        kinds: ticked.map(({ value }) => value),
+        kinds,
       });
+      saving(false);
       if (!told.length) return dialog.close();
       // Done, but not for every camera.
       alert.textContent = told.map(why).join("\n");
@@ -131,7 +142,7 @@ async function ask(hass, entity) {
       form.replaceChildren(title, alert, make("div", {}, cancel));
     } catch (error) {
       alert.textContent = why(error);
-      save.disabled = false;
+      saving(false);
     }
   });
 
@@ -139,6 +150,9 @@ async function ask(hass, entity) {
   const host = make("div");
   host.attachShadow({ mode: "open" });
   host.shadowRoot.append(make("style", { textContent: STYLE }), dialog);
+  dialog.addEventListener("cancel", (event) => {
+    if (isSaving) event.preventDefault();
+  });
   dialog.addEventListener("close", () => host.remove());
   document.body.append(host);
   dialog.showModal();

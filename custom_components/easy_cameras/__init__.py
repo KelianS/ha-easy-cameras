@@ -1,6 +1,8 @@
 """Add a camera to Home Assistant by setting up the integrations it needs."""
 
+from contextlib import suppress
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -13,6 +15,7 @@ from homeassistant.core import HomeAssistant, ServiceCall, callback
 from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
+from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.issue_registry import (
     IssueSeverity,
     async_create_issue,
@@ -26,17 +29,21 @@ from . import page
 from .cameras import (
     async_remove,
     async_send_to_frigate,
+    async_take_back,
     name_once,
     show_again,
     undescribed,
 )
-from .const import CONF_LOOKS_FOR, DOMAIN
+from .const import CONF_LEFT, CONF_LOOKS_FOR, DOMAIN, CannotAdd
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
 
 # The notice that is there while a camera did not say what it shows.
 ASK_CAMERAS = "ask_cameras"
+
+# How often Frigate is asked to give back a camera it was not to keep.
+TAKES_BACK = timedelta(seconds=30)
 
 
 @dataclass
@@ -111,7 +118,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     # The page is made of these.
     running.page.async_refresh()
     _tell_what_is_missing(hass, entry)
+    _take_back(hass, entry)
     return True
+
+
+@callback
+def _take_back(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
+    """Tell what Frigate may record though it was not to, until it is out of it."""
+    for camera, about in (left := entry.data.get(CONF_LEFT, {})).items():
+        async_create_issue(
+            hass,
+            DOMAIN,
+            f"left_in_frigate_{camera}",
+            is_fixable=False,
+            severity=IssueSeverity.WARNING,
+            translation_key="left_in_frigate",
+            translation_placeholders={"name": about["name"], "camera": camera},
+        )
+
+    async def take_back(_: datetime) -> None:
+        with suppress(CannotAdd):
+            await async_take_back(hass, entry)
+
+    if left:
+        entry.async_on_unload(async_track_time_interval(hass, take_back, TAKES_BACK))
 
 
 @callback

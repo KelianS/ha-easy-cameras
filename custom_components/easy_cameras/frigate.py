@@ -1,12 +1,13 @@
 """Give a camera to Frigate, at the address the camera gave for its video."""
 
 import asyncio
-from collections.abc import Callable, Mapping
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Callable, Mapping
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime
 from http import HTTPStatus
 import logging
+import math
 import re
 from typing import Any, NamedTuple
 
@@ -56,6 +57,10 @@ COPY_SECONDS = 5
 
 # How long Frigate has to begin or stop to read a camera.
 READ_SECONDS = 15
+
+# It takes in once a second what came and went. When a camera does both at once, it
+# never starts or stops another until it restarts.
+SETTLE_SECONDS = 3
 JSON = "application/json"
 
 NO_ACCOUNT = {CONF_USERNAME: "", CONF_PASSWORD: "", CONF_VERIFY_SSL: True}
@@ -108,6 +113,11 @@ class _Line:
     token: str | None = None
     refused: Mapping[str, Any] | None = None
     clips_under: str | None = None
+    # When each camera last came or went.
+    moved: dict[str, float] = field(default_factory=dict)
+    # How many commands each camera was given, and the one that is under way.
+    commands: dict[str, int] = field(default_factory=dict)
+    commanding: dict[str, asyncio.Lock] = field(default_factory=dict)
 
 
 LINE: HassKey[_Line] = HassKey(DOMAIN)
@@ -142,6 +152,20 @@ def async_when_started(hass: HomeAssistant, tell: Callable[[], None]) -> CALLBAC
             tell()
 
     return async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, changed)
+
+
+@asynccontextmanager
+async def async_command(
+    hass: HomeAssistant, camera: str
+) -> AsyncGenerator[Callable[[], bool]]:
+    """Command a camera alone, and end what the commands before still wait for.
+
+    What is given says whether no other command came since.
+    """
+    line = _line(hass)
+    number = line.commands[camera] = line.commands.get(camera, 0) + 1
+    async with line.commanding.setdefault(camera, asyncio.Lock()):
+        yield lambda: line.commands[camera] == number
 
 
 async def async_kinds(
@@ -213,10 +237,12 @@ async def async_add(
         "go2rtc": {"streams": {name: [src] for name, src in relays.items()}},
         "cameras": {camera: settings},
     }
+    is_asked = False
     try:
         # Frigate reads the camera once, and shares its video with everyone else.
         for relay, stream in relays.items():
             await _async_ask(hass, entry, "put", f"go2rtc/streams/{relay}", src=stream)
+        is_asked = True
         if not looks_for:
             # Then Frigate does not even read the camera. Written and switched off
             # before Frigate starts it: just after, it might not hear, and one added
@@ -224,14 +250,15 @@ async def async_add(
             await _async_write(hass, entry, None, changes)
             await _async_set(hass, entry, camera, "enabled", on=False)
             changes = {"cameras": {camera: {"friendly_name": name}}}
-        config = await _async_change(
-            hass, entry, f"config/cameras/{camera}/add", changes
-        )
+        config = await _async_move(hass, entry, camera, "add", changes)
         if config["cameras"][camera]["enabled"] is not bool(looks_for):
             raise CannotAdd("frigate")
-    except CannotAdd:
-        with suppress(CannotAdd):
+    except CannotAdd as err:
+        try:
             await async_remove(hass, entry, camera)
+        except CannotAdd:
+            if is_asked:
+                raise CannotAdd(err.reason, left=camera) from err
         await _async_forget_relays(hass, entry, relays)
         raise
     # Frigate's own switches show as off what was never switched.
@@ -242,8 +269,22 @@ async def async_add(
     return camera, True
 
 
+async def async_take_back(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str, host: str
+) -> None:
+    """Remove a camera that was not added, unless its name is another's now."""
+    config = await _async_config(hass, entry, quietly=True)
+    if _known_as(config, host) == camera:
+        await async_remove(hass, entry, camera)
+
+
 async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> None:
     """Remove a camera. Frigate keeps its recordings as long as it is set to."""
+    async with async_command(hass, camera):
+        await _async_remove(hass, entry, camera)
+
+
+async def _async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> None:
     config = await _async_config(hass, entry)
     if camera not in config["cameras"]:
         return
@@ -253,10 +294,11 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
         if relay in (config.get("go2rtc", {}).get("streams") or {})
     ]
     # An empty value is how Frigate's API removes something.
-    await _async_change(
+    await _async_move(
         hass,
         entry,
-        f"config/cameras/{camera}/remove",
+        camera,
+        "remove",
         {
             "cameras": {camera: ""},
             "go2rtc": {"streams": dict.fromkeys(relays, "")},
@@ -265,16 +307,16 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
     _line(hass).settled = False
     await _async_forget_relays(hass, entry, relays)
     # Nobody waits for it: the camera is gone.
-    _show_change(hass)
+    show_change(hass)
 
 
 async def async_show_change(hass: HomeAssistant) -> None:
     """Return once Frigate's integration lists its cameras as they are now."""
-    await asyncio.shield(_show_change(hass))
+    await asyncio.shield(show_change(hass))
 
 
 @callback
-def _show_change(hass: HomeAssistant) -> asyncio.Task[None]:
+def show_change(hass: HomeAssistant) -> asyncio.Task[None]:
     """Have Frigate's integration list its cameras again: it only does as it starts.
 
     Only once Frigate took or lost a camera of ours, or looks for something else on
@@ -347,13 +389,12 @@ async def _async_reload(hass: HomeAssistant, entry: ConfigEntry) -> None:
             )
 
 
-async def async_look_for(
+async def async_choose(
     hass: HomeAssistant, entry: ConfigEntry, camera: str, kinds: list[str]
 ) -> bool:
-    """Have Frigate look for this on a camera, or leave it alone, whatever it did.
+    """Write what Frigate looks for on a camera, and leave its other settings.
 
-    Its own settings of it stay, and one the user paused stays so: return whether it
-    is to be recorded.
+    One the user paused stays so: return whether it is to be recorded.
     """
     config = await _async_config(hass, entry)
     if (found := config["cameras"].get(camera)) is None:
@@ -366,34 +407,56 @@ async def async_look_for(
         # First: if what follows fails, it must not look like one the user paused.
         await _async_set(hass, entry, camera, "enabled", on=True)
     try:
-        await _async_change(
-            hass,
-            entry,
-            f"config/cameras/{camera}/objects",
-            {"cameras": {camera: {"objects": {"track": kinds}}}},
-        )
+        async with _line(hass).changing:
+            await _async_write(
+                hass,
+                entry,
+                f"config/cameras/{camera}/objects",
+                {"cameras": {camera: {"objects": {"track": kinds}}}},
+            )
     except CannotAdd:
         if not before:
             with suppress(CannotAdd):
                 await _async_set(hass, entry, camera, "enabled", on=False)
         raise
+    return begins
+
+
+async def async_look_for(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    camera: str,
+    kinds: list[str],
+    begins: bool,
+    is_newest: Callable[[], bool],
+) -> None:
+    """Have Frigate do what was written, or leave the camera alone, whatever it did."""
     if begins or not kinds:
-        await _async_read(hass, entry, camera, on=begins)
+        await _async_read(hass, entry, camera, is_newest, on=begins)
+    if not is_newest():
+        return
     # Frigate answers that all went well even when it refused.
     now = await async_watches(hass, entry, camera)
     if now.looks_for != kinds or now.looks is not begins:
         raise CannotAdd("frigate")
-    return begins
 
 
 async def _async_read(
-    hass: HomeAssistant, entry: ConfigEntry, camera: str, *, on: bool
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    camera: str,
+    is_newest: Callable[[], bool],
+    *,
+    on: bool,
 ) -> None:
     """Have Frigate begin or stop to read a camera, asked again until it does.
 
-    One it just took may not hear yet, and it takes up to 10 seconds to stop.
+    One it just took may not hear yet, and it takes up to 10 seconds to stop. Not
+    once another command came: it may ask for the opposite.
     """
     for second in range(READ_SECONDS):
+        if not is_newest():
+            return
         if second % 5 == 0:
             await _async_set(hass, entry, camera, "enabled", on=on)
         relays = await _async_ask(hass, entry, "get", "go2rtc/streams")
@@ -600,6 +663,25 @@ def _free_name(config: dict[str, Any], name: str) -> str:
     while free in taken or f"{free}_light" in taken:
         free, number = f"{wanted}_{number}", number + 1
     return free
+
+
+async def _async_move(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    camera: str,
+    way: str,
+    changes: dict[str, Any],
+) -> dict[str, Any]:
+    """Add or remove a camera, once Frigate took in what came or went before."""
+    line = _line(hass)
+    since = hass.loop.time() - line.moved.get(camera, -math.inf)
+    await asyncio.sleep(SETTLE_SECONDS - since)
+    try:
+        return await _async_change(
+            hass, entry, f"config/cameras/{camera}/{way}", changes
+        )
+    finally:
+        line.moved[camera] = hass.loop.time()
 
 
 async def _async_change(

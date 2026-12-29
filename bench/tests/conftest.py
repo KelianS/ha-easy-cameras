@@ -373,9 +373,11 @@ class FrigateLine:
     def _connect(self, caller: socket.socket, port: int) -> None:
         self._calls.add(caller)
         with contextlib.suppress(OSError):
-            if port == self.PORT and self._refuses:
+            # Until the call ends, even if the line is mended meanwhile.
+            refuses = self._refuses if port == self.PORT else None
+            if refuses:
                 asked = caller.recv(65536)
-                if refusal := self._refuses(asked.decode(errors="replace")):
+                if refusal := refuses(asked.decode(errors="replace")):
                     caller.sendall(
                         f"HTTP/1.1 {refusal}\r\nContent-Length: 0\r\n"
                         "Connection: close\r\n\r\n".encode()
@@ -387,7 +389,7 @@ class FrigateLine:
                     return
             frigate = socket.create_connection(("frigate", port))
             self._calls.add(frigate)
-            if port == self.PORT and self._refuses:
+            if refuses:
                 # One request a connection: Home Assistant shares them.
                 frigate.sendall(
                     asked.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n", 1)

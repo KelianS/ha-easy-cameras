@@ -6,13 +6,14 @@ from threading import Event
 import time
 from typing import Any
 
-from camera_view import OPENS, choice, recording, switch_recording
+from camera_view import OPENS, choice, open_view, recording, switch_recording
 from conftest import (
     DASHBOARD,
     FRIGATE_ACCOUNT,
     HOME_ASSISTANT,
     FrigateLine,
     HomeAssistant,
+    announce,
     ask_frigate,
     frigate_cameras,
     wait_for,
@@ -38,6 +39,7 @@ from test_specs import (
     readers_of_the_small_picture,
     remove_it,
     restarts,
+    switch_off,
 )
 
 
@@ -130,6 +132,17 @@ def does_what_was_chosen(kinds: list[str]) -> None:
         assert not readers_of_the_small_picture()
 
 
+def pictures_from(home_assistant: HomeAssistant) -> list[str]:
+    """Return who gives the pictures Home Assistant shows."""
+    return [
+        known["platform"]
+        for known in home_assistant.ask("config/entity_registry/list")
+        if known["entity_id"].startswith("camera.")
+        and not known["hidden_by"]
+        and not known["disabled_by"]
+    ]
+
+
 def test_choice_should_hold_when_it_is_saved_again_after_a_failure(
     home_assistant: HomeAssistant, frigate_line: FrigateLine
 ) -> None:
@@ -151,7 +164,16 @@ def test_choice_should_hold_when_it_is_saved_again_after_a_failure(
 
             fails_at(frigate_line, path)
             refused = save(chosen)["error"]
-            assert refused["translation_key"] == "choice_not_changed", path
+            # Written before the rest, but for the switch that comes first.
+            is_kept = path != "config/set" and not (chosen and path == "set/enabled")
+            assert refused["translation_key"] == (
+                ("choice_not_started" if chosen else "choice_not_stopped")
+                if is_kept
+                else "choice_not_changed"
+            ), path
+            has = chosen if is_kept else before
+            assert frigate_cameras()["front_door"]["objects"]["track"] == has
+            assert pictures_from(home_assistant) == ["frigate" if has else "onvif"]
 
             frigate_line.mend()
             assert save(chosen)["success"]
@@ -172,6 +194,254 @@ def test_choice_should_reach_frigate_when_its_switch_is_disabled(
     for kinds in (["person"], []):
         home_assistant.ask("easy_cameras/look_for", entity=switch, kinds=kinds)
         does_what_was_chosen(kinds)
+
+
+def test_pause_should_last_when_a_choice_saved_before_still_waits(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant)
+    heard_of_the_camera(home_assistant)
+    switch = recording(home_assistant)["entity_id"]
+    # Frigate then has nothing to read: it is asked again to begin, and again.
+    switch_off()
+
+    with ThreadPoolExecutor() as other:
+        saved = other.submit(
+            home_assistant.answer,
+            "easy_cameras/look_for",
+            entity=switch,
+            kinds=["person"],
+        )
+        wait_for(
+            lambda: frigate_cameras()["front_door"]["objects"]["track"],
+            "Frigate knowing what to look for",
+        )
+        home_assistant.post("services/switch/turn_off", {"entity_id": switch})
+        assert saved.result()["success"]
+
+    camera = frigate_cameras()["front_door"]
+    assert (camera["enabled"], camera["objects"]["track"]) == (False, ["person"])
+
+
+def test_choice_should_be_the_last_when_two_are_saved_together(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant, "people")
+    wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
+    switch = recording(home_assistant)["entity_id"]
+
+    def save(kinds: list[str]) -> dict[str, Any]:
+        return home_assistant.answer(
+            "easy_cameras/look_for", entity=switch, kinds=kinds
+        )
+
+    with ThreadPoolExecutor() as other:
+        first = other.submit(save, [])
+        wait_for(
+            lambda: not frigate_cameras()["front_door"]["objects"]["track"],
+            "Frigate with nothing to look for",
+        )
+        assert save(["car"])["success"]
+        assert first.result()["success"]
+
+    does_what_was_chosen(["car"])
+    assert pictures_from(home_assistant) == ["frigate"]
+
+
+def test_question_should_stay_when_frigate_has_not_answered(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, phone: Page
+) -> None:
+    installed(home_assistant)
+    add_the_page(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant)
+    line = open_view(phone).get_by_role("button", name=re.compile("Frigate looks for"))
+    line.tap(timeout=OPENS)
+    dialog = choice(phone)
+    dialog.get_by_label("Cars").check()
+    answers = Event()
+
+    def fails_late(asked: str) -> str | None:
+        if "config/set HTTP" not in asked:
+            return None
+        answers.wait(30)
+        return "500 Internal Server Error"
+
+    frigate_line.refuse(fails_late)
+    dialog.get_by_role("button", name="Save").tap()
+
+    expect(dialog.get_by_role("status")).to_have_text(
+        "Frigate is applying your choice. It can take a few seconds."
+    )
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_disabled()
+    # More than one: a browser may let go at the second.
+    for _ in range(3):
+        phone.keyboard.press("Escape")
+    expect(dialog).to_be_visible()
+    answers.set()
+    expect(dialog.get_by_role("alert")).to_contain_text(
+        "Frigate did not change what it looks for", timeout=OPENS
+    )
+    frigate_line.mend()
+    dialog.get_by_role("button", name="Save").tap()
+    expect(dialog).to_have_count(0, timeout=60_000)
+    does_what_was_chosen(["car"])
+
+
+def stops_answering_after_it_took_it(frigate_line: FrigateLine) -> None:
+    """Have Frigate take a camera, then answer nothing more."""
+    has_it = Event()
+
+    def then_fails(asked: str) -> str | None:
+        if has_it.is_set():
+            return "503 Service Unavailable"
+        if "config/set HTTP" in asked:
+            has_it.set()
+        return None
+
+    frigate_line.refuse(then_fails)
+
+
+def test_camera_should_leave_frigate_when_it_stopped_answering_as_it_took_it(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    stops_answering_after_it_took_it(frigate_line)
+
+    dialog = add_the_camera(home_assistant, "people")
+
+    assert dialog.screen["step_id"] == "frigate_left"
+    assert frigate_cameras()["front_door"]["record"]["enabled"]
+    dialog.choose("without_frigate")
+    [notice] = wait_for(lambda: home_assistant.notices("left_in_frigate"), "The notice")
+    assert notice["translation_placeholders"] == {"name": NAME, "camera": "front_door"}
+    restarts(home_assistant)
+    assert home_assistant.notices("left_in_frigate") != []
+
+    frigate_line.mend()
+
+    wait_for(lambda: not frigate_cameras(), "Frigate without the camera")
+    wait_for(lambda: not home_assistant.notices("left_in_frigate"), "No more notice")
+
+
+def test_camera_should_be_ours_when_it_is_added_again_after_frigate_kept_it(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    stops_answering_after_it_took_it(frigate_line)
+    dialog = add_the_camera(home_assistant, "people")
+    dialog.choose("finish")
+    # It still does not answer.
+    assert dialog.screen["step_id"] == "frigate_left"
+
+    frigate_line.mend()
+    dialog.choose("finish")
+    assert dialog.screen["step_id"] == "looks_for"
+    choose(dialog, "cars")
+
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+    does_what_was_chosen(["car"])
+    assert home_assistant.notices("left_in_frigate") == []
+    remove_it(home_assistant)
+    wait_for(lambda: not frigate_cameras(), "Frigate without the camera")
+
+
+def test_home_should_say_so_when_frigate_may_have_kept_a_camera(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    add_the_camera(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    stops_answering_after_it_took_it(frigate_line)
+
+    [told] = home_assistant.ask("easy_cameras/look_for", kinds=["person"])["told"]
+
+    assert told["translation_key"] == "not_sent_left"
+    wait_for(lambda: home_assistant.notices("left_in_frigate"), "The notice")
+    frigate_line.mend()
+    assert home_assistant.ask("easy_cameras/look_for", kinds=["car"]) == {"told": []}
+    does_what_was_chosen(["car"])
+
+
+def test_automation_should_start_once_when_another_kind_joins(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant, "people and cars")
+    [camera] = [
+        known["entity_id"]
+        for known in home_assistant.ask("config/entity_registry/list")
+        if (known["platform"], known["entity_id"].split(".")[0])
+        == ("frigate", "camera")
+    ]
+    counts = {
+        kind: f"states/sensor.front_door_{kind}_count" for kind in ("person", "car")
+    }
+
+    def is_counted(kind: str, number: int) -> bool:
+        return home_assistant.get(counts[kind]).json()["state"] == str(number)
+
+    def sees(kind: str, number: int) -> None:
+        announce(f"frigate/front_door/{kind}", str(number).encode(), kept=False)
+        wait_for(lambda: is_counted(kind, number), f"{number} {kind}")
+
+    def last() -> list[str | None]:
+        return [
+            state["attributes"]["last_triggered"]
+            for state in home_assistant.cameras(all_kinds=True)
+            if state["attributes"].get("id") == "seen_any"
+        ]
+
+    def starts() -> bool:
+        """Whether it started since it was last asked."""
+        nonlocal before
+        time.sleep(1)
+        before, since = last(), before
+        return before != since
+
+    wait_for(lambda: all(is_counted(kind, 0) for kind in counts), "Nothing seen")
+    home_assistant.post(
+        "config/automation/config/seen_any",
+        {
+            "alias": "seen_any",
+            "triggers": [
+                {
+                    "trigger": "easy_cameras.something_seen",
+                    "target": {"entity_id": [camera]},
+                    "options": {"kinds": ["person", "car"]},
+                }
+            ],
+            "actions": [],
+        },
+    )
+    try:
+        before = wait_for(last, "The automation")
+        sees("person", 1)
+        assert starts()
+        sees("car", 1)
+        assert not starts()
+        sees("person", 0)
+        sees("person", 1)
+        assert not starts()
+        sees("person", 0)
+        sees("car", 0)
+        assert not starts()
+        # One that says nothing counts for nothing.
+        for unknown in ("unavailable", "unknown"):
+            home_assistant.post(counts["person"], {"state": unknown})
+            sees("car", 1)
+            assert starts()
+            sees("car", 0)
+    finally:
+        home_assistant.delete("config/automation/config/seen_any")
+    assert "something_seen" not in str(home_assistant.ask("system_log/list"))
 
 
 def test_camera_should_not_stay_in_frigate_when_it_cannot_be_left_alone(

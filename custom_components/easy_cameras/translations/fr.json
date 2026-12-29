@@ -52,6 +52,7 @@
     "looks_for_others": "Autre chose",
     "cancel": "Annuler",
     "save": "Valider",
+    "saving": "Frigate applique votre choix. Cela peut prendre quelques secondes.",
     "looks_for_now": "Frigate cherche",
     "looks_for_nothing": "Rien",
     "change": "Changer",
@@ -173,6 +174,14 @@
             "without_frigate": "Continuer sans Frigate"
           }
         },
+        "frigate_left": {
+          "title": "Frigate a cessé de répondre",
+          "description": "Il a peut-être pris la caméra quand même, et l'enregistre peut-être. Easy Cameras la lui retire dès qu'il répond. La caméra marche dans Home Assistant.",
+          "menu_options": {
+            "finish": "Réessayer",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        },
         "looks_for": {
           "title": "Que doit chercher Frigate ?",
           "description": "Frigate n'enregistre la caméra {name} que lorsqu'il voit ce que vous cochez. Ne cochez rien, et il la laisse tranquille. Vous pourrez changer d'avis plus tard, dans la vue de la caméra.",
@@ -244,6 +253,10 @@
       "title": "Frigate a toujours la caméra {name}",
       "description": "Frigate n'a pas répondu quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
     },
+    "left_in_frigate": {
+      "title": "Frigate enregistre peut-être la caméra {name}",
+      "description": "Frigate a cessé de répondre en prenant cette caméra. Easy Cameras la lui retire dès qu'il répond, et ce message disparaît. Vous pouvez aussi retirer la caméra `{camera}` dans Frigate."
+    },
     "ask_cameras": {
       "title": "Easy Cameras a une question pour {names}",
       "fix_flow": {
@@ -295,6 +308,9 @@
     "not_sent_frigate": {
       "message": "Frigate n'a pas pris la caméra {name}. Frigate tourne-t-il ?"
     },
+    "not_sent_left": {
+      "message": "Frigate a cessé de répondre en prenant la caméra {name} : il l'enregistre peut-être. Easy Cameras la lui retire dès qu'il répond."
+    },
     "frigate_kept_out": {
       "message": "Frigate demande à Easy Cameras de se connecter. Faites-le dans Paramètres, Appareils et services, Easy Cameras, puis réessayez."
     },
@@ -321,6 +337,12 @@
     },
     "choice_not_changed": {
       "message": "Frigate n'a pas changé ce qu'il cherche avec la caméra {name}. Frigate tourne-t-il ?"
+    },
+    "choice_not_started": {
+      "message": "Votre choix pour la caméra {name} est gardé, mais Frigate n'a pas commencé à l'enregistrer. Validez-le encore dans un moment."
+    },
+    "choice_not_stopped": {
+      "message": "Votre choix pour la caméra {name} est gardé, mais Frigate ne la laisse pas encore tranquille. Validez-le encore dans un moment."
     },
     "frigate_had_it": {
       "message": "Frigate avait déjà la caméra {name} : changez ce qu'il cherche dans Frigate."

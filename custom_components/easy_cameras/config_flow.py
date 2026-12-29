@@ -41,6 +41,7 @@ from .const import (
     CONF_FRIGATE,
     CONF_FRIGATE_ACCOUNT,
     CONF_FRIGATE_IS_OURS,
+    CONF_LEFT,
     CONF_ONVIF,
     CONF_ONVIF_IS_OURS,
     CONF_STREAMS,
@@ -332,6 +333,7 @@ class CameraFlow(ConfigSubentryFlow):
         if (server := frigate.connected(self.hass)) is None:
             return self._finish()
         try:
+            await cameras.async_take_back(self.hass, self._get_entry())
             self._streams = await onvif.async_streams(
                 self.hass, self._entry.entry_id, self._described.get(CONF_STREAMS)
             )
@@ -390,12 +392,21 @@ class CameraFlow(ConfigSubentryFlow):
             return await self._async_not_taken(err)
         if self._closed:
             if is_ours:
-                with suppress(CannotAdd):
+                try:
                     await frigate.async_remove(self.hass, server, camera)
+                except CannotAdd:
+                    self._remember_left(camera)
             return await self.async_step_frigate_failed()
         return self._finish(camera, is_ours, looks_for)
 
+    def _remember_left(self, camera: str) -> None:
+        name = self._answers[CONF_NAME]
+        entry = self._get_entry()
+        cameras.remember_left(self.hass, entry, camera, name, self._streams[0])
+
     async def _async_not_taken(self, err: CannotAdd) -> SubentryFlowResult:
+        if err.left:
+            self._remember_left(err.left)
         if err.reason in (*frigate.KEPT_OUT, frigate.BEHIND_ANOTHER):
             self.kept_out = err.reason
             return await self.async_step_frigate_account()
@@ -430,9 +441,14 @@ class CameraFlow(ConfigSubentryFlow):
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
         """Let the user try again, or go on without Frigate."""
+        left = self._get_entry().data.get(CONF_LEFT, {}).values()
+        may_have_it = self._answers[CONF_NAME] in [camera["name"] for camera in left]
         return self.async_show_menu(
-            step_id="frigate_failed", menu_options=["finish", "without_frigate"]
+            step_id="frigate_left" if may_have_it else "frigate_failed",
+            menu_options=["finish", "without_frigate"],
         )
+
+    async_step_frigate_left = async_step_frigate_failed
 
     async def async_step_without_frigate(
         self, user_input: dict[str, Any] | None = None

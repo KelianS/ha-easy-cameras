@@ -871,7 +871,9 @@ def things_seen() -> list[dict[str, Any]]:
 
 
 @when("Frigate sees a person in front of it", target_fixture="seen")
-def frigate_sees_a_person(home_assistant: HomeAssistant) -> tuple[bytes, float]:
+def frigate_sees_a_person(
+    home_assistant: HomeAssistant,
+) -> tuple[float, float]:
     # It is recorded, and nobody yet.
     says_nothing_of_it(home_assistant)
     # No person walks by a test pattern: Frigate is told that it saw one.
@@ -888,12 +890,13 @@ def frigate_sees_a_person(home_assistant: HomeAssistant) -> tuple[bytes, float]:
     Image.new("RGB", (120, 270), tuple(random.randbytes(3))).save(photo, "JPEG")
     time.sleep(PHOTO_COMES_AFTER)
     announce(PERSON, photo.getvalue())
-    return photo.getvalue(), seen
+    return seen, seen + PHOTO_COMES_AFTER
 
 
 @when("Frigate sees a car in front of it", target_fixture="seen")
-def frigate_sees_a_car(home_assistant: HomeAssistant) -> tuple[bytes, float]:
+def frigate_sees_a_car(home_assistant: HomeAssistant) -> tuple[float, float]:
     says_nothing_of_it(home_assistant)
+    sent = time.time()
     # This one drives by, and nobody tells Frigate.
     ask_camera("camera", "car")
     try:
@@ -902,19 +905,18 @@ def frigate_sees_a_car(home_assistant: HomeAssistant) -> tuple[bytes, float]:
         ask_camera("camera", "no-car")
     # It drove by once or more. No other comes once Frigate saw the last one leave.
     wait_for(lambda: all(car["end_time"] for car in things_seen()), "The car gone")
-    cars = things_seen()
-    assert {car["label"] for car in cars} == {"car"}
-    return b"", cars[0]["start_time"]
+    assert {car["label"] for car in things_seen()} == {"car"}
+    return sent, time.time()
 
 
 @then("the Cameras page shows how long ago, beside its name")
 def shows_how_long_ago(
-    home_assistant: HomeAssistant, seen: tuple[bytes, float]
+    home_assistant: HomeAssistant, seen: tuple[float, float]
 ) -> None:
-    _, came = seen
+    sent, gone = seen
     # When Frigate saw it, to the second: not when its photo came.
     since = things_seen()[0]["start_time"]
-    assert came <= since < came + PHOTO_COMES_AFTER
+    assert sent <= since < gone
     [fact] = wait_for(lambda: facts(home_assistant), "How long ago")
     assert (fact["name"], fact["state_content"]) == ("Seen", ["name", "state"])
 
