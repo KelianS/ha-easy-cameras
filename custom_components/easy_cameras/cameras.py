@@ -88,15 +88,24 @@ def share(
     """Name what Frigate made for a camera, and keep a single picture."""
     if not data[CONF_FRIGATE]:
         return
-    entities = er.async_get(hass)
-    entity = onvif.camera_entity(hass, data[CONF_ONVIF])
-    if data[CONF_ONVIF_IS_OURS] and entity and not entities.async_get(entity).hidden:
-        entities.async_update_entity(
-            entity, hidden_by=er.RegistryEntryHider.INTEGRATION
-        )
+    if data[CONF_ONVIF_IS_OURS]:
+        _hide(hass, data[CONF_ONVIF], from_=None, to=er.RegistryEntryHider.INTEGRATION)
     server = frigate.connected(hass) if data[CONF_FRIGATE_IS_OURS] else None
     if server and (device := frigate.device_id(hass, server, data[CONF_FRIGATE])):
         dr.async_get(hass).async_update_device(device, name_by_user=name, **room)
+
+
+def _hide(
+    hass: HomeAssistant,
+    entry_id: str,
+    from_: er.RegistryEntryHider | None,
+    to: er.RegistryEntryHider | None,
+) -> None:
+    """Hide a camera we added, or show it again, unless the user hid it."""
+    entities = er.async_get(hass)
+    entity = onvif.camera_entity(hass, entry_id)
+    if entity and entities.async_get(entity).hidden_by is from_:
+        entities.async_update_entity(entity, hidden_by=to)
 
 
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
@@ -120,6 +129,13 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
                 },
             )
     if camera.data[CONF_ONVIF_IS_OURS]:
+        # Home Assistant would hide it again, whoever adds it back.
+        _hide(
+            hass,
+            camera.data[CONF_ONVIF],
+            from_=er.RegistryEntryHider.INTEGRATION,
+            to=None,
+        )
         await async_remove_entry(hass, camera.data[CONF_ONVIF])
 
 

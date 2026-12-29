@@ -308,6 +308,17 @@ def home_assistant_already_has_it(home_assistant: HomeAssistant) -> None:
     assert dialog.screen["type"] == "create_entry"
 
 
+@when("I add it to Home Assistant without Easy Cameras")
+def add_it_without_easy_cameras(home_assistant: HomeAssistant) -> None:
+    wait_for(lambda: not home_assistant.entries("onvif"), "The camera leaving")
+    home_assistant_already_has_it(home_assistant)
+
+
+@then("Home Assistant shows my camera")
+def shows_my_camera(home_assistant: HomeAssistant) -> None:
+    assert len(home_assistant.visible_cameras()) == 1
+
+
 @then("Home Assistant has my camera only once")
 def home_assistant_has_it_once(home_assistant: HomeAssistant) -> None:
     [entry] = home_assistant.entries("onvif")

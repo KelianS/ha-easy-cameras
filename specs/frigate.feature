@@ -46,6 +46,12 @@ Feature: Frigate, for those who use it
     And I remove "Front door"
     Then Frigate no longer has it
 
+  Scenario: Add a camera back without Easy Cameras
+    When I add the camera "Front door"
+    And I remove "Front door"
+    And I add it to Home Assistant without Easy Cameras
+    Then Home Assistant shows my camera
+
   Scenario: Remove one that Frigate already had
     Given Frigate already has my camera
     When I add the camera "Front door"
