@@ -233,6 +233,7 @@ class Dialog:
         """Open it."""
         self._home_assistant = home_assistant
         self._path = path
+        self.shown: dict[str, dict[str, Any]] = {}
         self.screen: dict[str, Any] = home_assistant.post(
             path, {"handler": what, **more}
         )
@@ -270,6 +271,7 @@ class Dialog:
             return None if self.screen["type"] == "progress" else self.screen
 
         wait_for(screen, "The next screen")
+        self.shown[self.screen.get("step_id", "")] = self.screen
 
 
 def ask_frigate(

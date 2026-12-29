@@ -21,7 +21,7 @@ from conftest import (
 from PIL import Image, ImageDraw
 from playwright.sync_api import Browser, Page, sync_playwright
 import pytest
-from test_specs import ACCOUNT, frigate_is_connected, installed, people_seen
+from test_specs import ACCOUNT, frigate_is_connected, installed, things_seen
 
 SCREENS = Path("/screens")
 PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
@@ -178,7 +178,9 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     offer = home_assistant.texts("common", language)["send_to_frigate"]
     shoot(page, f"{language}/frigate", "video", f"text={offer}")
 
-    home_assistant.post("services/easy_cameras/send_to_frigate", {})
+    home_assistant.post(
+        "services/easy_cameras/send_to_frigate", {"looks_for": ["person"]}
+    )
     [camera] = frigate_cameras()
     # No person walks by a test pattern: Frigate is told that it saw one.
     ask_frigate(
@@ -186,7 +188,7 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
         f"events/{camera}/person/create",
         json={"duration": 1, "pre_capture": 0},
     )
-    wait_for(people_seen, "The person in Frigate")
+    wait_for(things_seen, "The person in Frigate")
     announce(f"frigate/{camera}/person/snapshot", person())
     shoot(page, f"{language}/cameras", "video", "hui-timestamp-display")
 
