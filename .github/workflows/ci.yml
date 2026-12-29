@@ -40,7 +40,7 @@ jobs:
       - name: Get the bench, and start what does not wait for Frigate
         run: |
           docker compose pull --quiet --include-deps frigate &
-          docker buildx bake --file bench/compose.yml --load tests --set tests.tags=easy-cameras-bench-tests \
+          docker buildx bake --allow=fs="$RUNNER_TEMP" --file bench/compose.yml --load tests --set tests.tags=easy-cameras-bench-tests \
             --set tests.cache-from=type=local,src="$LAYERS" $KEEP &
           docker compose up --detach --build --quiet-pull homeassistant
           wait
@@ -81,7 +81,7 @@ jobs:
       - name: Get the bench, and start what does not wait for Frigate
         run: |
           docker compose pull --quiet --include-deps frigate &
-          docker buildx bake --file bench/compose.yml --load screens --set screens.tags=easy-cameras-bench-screens \
+          docker buildx bake --allow=fs="$RUNNER_TEMP" --file bench/compose.yml --load screens --set screens.tags=easy-cameras-bench-screens \
             --set screens.cache-from=type=local,src="$LAYERS" $KEEP &
           docker compose up --detach --build --quiet-pull homeassistant
           wait
