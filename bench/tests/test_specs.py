@@ -1253,12 +1253,22 @@ def told_of_the_other_sign_in(home_assistant: HomeAssistant, dialog: Dialog) -> 
     assert frigate_cameras() == {}
 
 
+def heard_of_the_camera(home_assistant: HomeAssistant) -> None:
+    """Wait until Home Assistant knows what Frigate says of the camera it just took."""
+    wait_for(
+        lambda: any(
+            state["entity_id"].startswith("switch.") and state["state"] in ("on", "off")
+            for state in home_assistant.cameras(all_kinds=True)
+        ),
+        "What Frigate says of the camera",
+    )
+
+
 @when("Frigate starts to ask for an account")
 def frigate_starts_to_ask(
     home_assistant: HomeAssistant, frigate_line: FrigateLine
 ) -> None:
-    # Not before the page shows what Frigate said of the camera it just took.
-    says_nothing_of_it(home_assistant)
+    heard_of_the_camera(home_assistant)
     frigate_line.refuse(lambda _: "401 Unauthorized")
 
 
@@ -1340,8 +1350,7 @@ def told_that_frigate_refused(home_assistant: HomeAssistant, dialog: Dialog) -> 
 def frigate_stops_answering(
     home_assistant: HomeAssistant, frigate_line: FrigateLine
 ) -> None:
-    # Not before the page shows what Frigate said of the camera it just took.
-    says_nothing_of_it(home_assistant)
+    heard_of_the_camera(home_assistant)
     frigate_line.cut()
 
 
