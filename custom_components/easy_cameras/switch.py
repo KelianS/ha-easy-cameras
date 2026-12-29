@@ -117,10 +117,6 @@ class Recording(SwitchEntity):
                 **how,
             )
         except CannotAdd as err:
-            # A page leaves its switch where it was pressed until the state changes.
-            self._attr_is_on = None
-            self.async_write_ha_state()
-            self.async_schedule_update_ha_state(force_refresh=True)
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key=frigate.told(err.reason, "recording_not_changed"),
