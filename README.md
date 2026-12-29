@@ -45,16 +45,17 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
 
-With Frigate, Easy Cameras signs in with the account you give it if Frigate asks for one, has
-Frigate's integration start again after a camera is added or removed, and hides Home Assistant's own
-picture of a camera that Frigate shows, so that you see it once.
+With Frigate, you choose what a camera is recorded for: people, cars, cats. A new one is not recorded
+until you do, and those Frigate already had stay as they were. Easy Cameras signs in with the account you give it if Frigate asks for one, has
+Frigate's integration start again after a camera is added, removed or looks for something else, and
+hides one of the two pictures of a camera that Frigate has, so that you see it once.
 
 ## Roadmap
 
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
 - [x] Add an ONVIF camera from start to finish
 - [ ] Tapo and iCSee cameras, and hide the picture where the camera itself can
-- [x] Every day, from the Cameras page: turn the camera, last person seen, clips, recording
+- [x] Every day, from the Cameras page: turn the camera, last thing seen, clips, recording, what to look for
 - [ ] V380 cameras
 - [ ] Release on the Home Assistant Marketplace
 

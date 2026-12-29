@@ -11,7 +11,7 @@ from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
 from . import frigate, onvif
-from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
+from .const import CONF_FRIGATE, CONF_FRIGATE_IS_OURS, CONF_ONVIF, DOMAIN
 
 
 @callback
@@ -65,6 +65,7 @@ def about_camera(hass: HomeAssistant, camera: ConfigSubentry) -> dict[str, Any]:
         "kept": True,
         "picture": frigate.camera_entity(hass, server, name),
         "recording": ours("switch", DOMAIN, camera.subentry_id),
+        "is_ours": camera.data[CONF_FRIGATE_IS_OURS],
         # They change when Frigate saw something: there may be a clip more.
         "news": [entity for entity in news if entity],
         "clips": frigate.clips(hass, server, name),

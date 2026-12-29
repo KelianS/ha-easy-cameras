@@ -258,6 +258,7 @@ class Dialog:
         """Open it."""
         self._home_assistant = home_assistant
         self._path = path
+        self.shown: dict[str, dict[str, Any]] = {}
         self.screen: dict[str, Any] = home_assistant.post(
             path, {"handler": what, **more}
         )
@@ -295,6 +296,7 @@ class Dialog:
             return None if self.screen["type"] == "progress" else self.screen
 
         wait_for(screen, "The next screen")
+        self.shown[self.screen.get("step_id", "")] = self.screen
 
 
 def ask_frigate(
@@ -355,7 +357,7 @@ class FrigateLine:
         self.is_cut, self._refuses = False, None
 
     def _hang_up_all(self) -> None:
-        for call in self._calls:
+        for call in list(self._calls):
             _hang_up(call)
 
     def _listen(self, listener: socket.socket) -> None:
@@ -372,9 +374,11 @@ class FrigateLine:
     def _connect(self, caller: socket.socket, port: int) -> None:
         self._calls.add(caller)
         with contextlib.suppress(OSError):
-            if port == self.PORT and self._refuses:
+            # Until the call ends, even if the line is mended meanwhile.
+            refuses = self._refuses if port == self.PORT else None
+            if refuses:
                 asked = caller.recv(65536)
-                if refusal := self._refuses(asked.decode(errors="replace")):
+                if refusal := refuses(asked.decode(errors="replace")):
                     caller.sendall(
                         f"HTTP/1.1 {refusal}\r\nContent-Length: 0\r\n"
                         "Connection: close\r\n\r\n".encode()
@@ -386,7 +390,7 @@ class FrigateLine:
                     return
             frigate = socket.create_connection(("frigate", port))
             self._calls.add(frigate)
-            if port == self.PORT and self._refuses:
+            if refuses:
                 # One request a connection: Home Assistant shares them.
                 frigate.sendall(
                     asked.replace(b"\r\n\r\n", b"\r\nConnection: close\r\n\r\n", 1)
@@ -432,9 +436,13 @@ def wait_for[T](find: Callable[[], T | None], what: str, seconds: int = 60) -> T
 LONG = {
     "test_a_camera_sent_to_frigate_before",
     "test_a_camera_sent_to_frigate_before_and_someone_who_is_not_an_administrator",
+    "test_a_camera_that_does_not_answer_every_question_1",
     "test_a_camera_that_frigate_has_stops_answering",
-    "test_add_a_camera",
+    "test_a_car_drives_by",
+    "test_a_new_camera_is_not_watched",
     "test_add_a_camera_back_without_easy_cameras",
+    "test_camera_should_leave_frigate_when_it_stopped_answering_as_it_took_it",
+    "test_choice_should_hold_when_it_is_saved_again_after_a_failure",
     "test_reload_should_be_one_when_a_second_camera_leaves_before_it",
     "test_reload_should_wait_for_frigate_when_an_answer_fails",
     "test_remove_one_camera_of_two",

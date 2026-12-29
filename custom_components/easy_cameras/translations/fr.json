@@ -4,7 +4,7 @@
     "cameras": "Caméras",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
     "frigate": "Enregistrer et détecter",
-    "frigate_help": "Frigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton fera enregistrer vos caméras par Frigate.",
+    "frigate_help": "Frigate enregistre vos caméras quand il voit ce que vous choisissez : personnes, animaux, voitures. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton fera enregistrer vos caméras par Frigate.",
     "page": "Toutes vos caméras sur une page",
     "recording": "Enregistrer et détecter",
     "send_to_frigate": "Enregistrer mes caméras avec Frigate",
@@ -46,7 +46,18 @@
     "seen_package": "Colis",
     "not_recorded": "N'enregistre pas",
     "seen": "Vu",
-    "silent": "Ne répond pas"
+    "silent": "Ne répond pas",
+    "looks_for": "Que doit chercher Frigate ?",
+    "looks_for_help": "Frigate n'enregistre que quand il voit ce que vous cochez. Ne cochez rien, et il laisse la caméra tranquille.",
+    "looks_for_others": "Autre chose",
+    "cancel": "Annuler",
+    "save": "Valider",
+    "saving": "Frigate applique votre choix. Cela peut prendre quelques secondes.",
+    "looks_for_now": "Frigate cherche",
+    "looks_for_nothing": "Rien",
+    "change": "Changer",
+    "change_in_frigate": "Cette caméra était déjà dans Frigate : changez-le là-bas, dans Paramètres, Configuration de la caméra, Objets.",
+    "nothing_looked_for": "Frigate ne cherche rien avec cette caméra : rien de nouveau n'arrive ici."
   },
   "config": {
     "step": {
@@ -162,6 +173,26 @@
             "finish": "Réessayer",
             "without_frigate": "Continuer sans Frigate"
           }
+        },
+        "frigate_left": {
+          "title": "Frigate a cessé de répondre",
+          "description": "Il a peut-être pris la caméra quand même, et l'enregistre peut-être. Easy Cameras la lui retire dès qu'il répond. La caméra marche dans Home Assistant.",
+          "menu_options": {
+            "finish": "Réessayer",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        },
+        "looks_for": {
+          "title": "Que doit chercher Frigate ?",
+          "description": "Frigate n'enregistre la caméra {name} que lorsqu'il voit ce que vous cochez. Ne cochez rien, et il la laisse tranquille. Vous pourrez changer d'avis plus tard, dans la vue de la caméra.",
+          "data": {
+            "everyday": "Chercher",
+            "others": "Autre chose"
+          }
+        },
+        "frigate_had_it": {
+          "title": "Frigate a déjà cette caméra",
+          "description": "Easy Cameras ne change rien à ce que vous y avez réglé. Pour choisir ce que Frigate cherche, ouvrez Frigate : Paramètres, Configuration de la caméra, Objets."
         }
       },
       "error": {
@@ -191,16 +222,21 @@
   },
   "entity": {
     "sensor": {
-      "last_person": {
-        "name": "{name} Dernière personne"
-      },
       "page_changes": {
         "name": "Changements de la page Caméras"
+      },
+      "last_seen": {
+        "name": "{name} Dernière détection"
       }
     },
     "switch": {
       "recording": {
-        "name": "{name} Enregistrer et détecter"
+        "name": "{name} Enregistrer et détecter",
+        "state_attributes": {
+          "looks_for": {
+            "name": "Cherche"
+          }
+        }
       }
     }
   },
@@ -211,11 +247,15 @@
     },
     "restart_frigate": {
       "title": "Redémarrez Frigate pour la caméra {name}",
-      "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les vidéos des personnes qu'après son redémarrage."
+      "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les vidéos de ce qu'il voit qu'après son redémarrage."
     },
     "still_in_frigate": {
       "title": "Frigate a toujours la caméra {name}",
       "description": "Frigate n'a pas répondu quand vous l'avez retirée. Retirez la caméra `{camera}` dans Frigate."
+    },
+    "left_in_frigate": {
+      "title": "Frigate enregistre peut-être la caméra {name}",
+      "description": "Frigate a cessé de répondre en prenant cette caméra. Easy Cameras la lui retire dès qu'il répond, et ce message disparaît. Vous pouvez aussi retirer la caméra `{camera}` dans Frigate."
     },
     "ask_cameras": {
       "title": "Easy Cameras a une question pour {names}",
@@ -245,6 +285,17 @@
       "options": {
         "not_listed": "Ma caméra n'est pas dans la liste"
       }
+    },
+    "kind": {
+      "options": {
+        "person": "Personnes",
+        "car": "Voitures",
+        "cat": "Chats",
+        "dog": "Chiens",
+        "bird": "Oiseaux",
+        "bicycle": "Vélos",
+        "motorcycle": "Motos"
+      }
     }
   },
   "exceptions": {
@@ -256,6 +307,9 @@
     },
     "not_sent_frigate": {
       "message": "Frigate n'a pas pris la caméra {name}. Frigate tourne-t-il ?"
+    },
+    "not_sent_left": {
+      "message": "Frigate a cessé de répondre en prenant la caméra {name} : il l'enregistre peut-être. Easy Cameras la lui retire dès qu'il répond."
     },
     "frigate_kept_out": {
       "message": "Frigate demande à Easy Cameras de se connecter. Faites-le dans Paramètres, Appareils et services, Easy Cameras, puis réessayez."
@@ -271,18 +325,54 @@
     },
     "not_administrator": {
       "message": "Frigate doit d'abord être réglé pour enregistrer la caméra {name}. Demandez à un administrateur de Home Assistant d'activer l'enregistrement une première fois."
+    },
+    "nothing_chosen": {
+      "message": "Choisissez d'abord ce que Frigate doit chercher avec la caméra {name}, dans sa vue de la page Caméras."
+    },
+    "unknown_kind": {
+      "message": "Frigate ne connaît pas une des choses qu'on lui demande de chercher. Choisissez dans la liste."
+    },
+    "kinds_not_read": {
+      "message": "Frigate n'a pas dit ce qu'il peut chercher. Frigate tourne-t-il ?"
+    },
+    "choice_not_changed": {
+      "message": "Frigate n'a pas changé ce qu'il cherche avec la caméra {name}. Frigate tourne-t-il ?"
+    },
+    "choice_not_followed": {
+      "message": "Votre choix pour la caméra {name} est gardé, mais Frigate n'a pas confirmé qu'il le suit. Validez-le encore dans un moment."
+    },
+    "frigate_had_it": {
+      "message": "Frigate avait déjà la caméra {name} : changez ce qu'il cherche dans Frigate."
+    },
+    "already_sending": {
+      "message": "Vos caméras sont déjà en route vers Frigate. Attendez un instant, puis regardez la page Caméras."
+    },
+    "nothing_chosen_in_frigate": {
+      "message": "Choisissez d'abord ce que Frigate doit chercher avec la caméra {name}. Elle était déjà dans Frigate : faites-le là-bas, dans Paramètres, Configuration de la caméra, Objets."
     }
   },
   "services": {
     "send_to_frigate": {
       "name": "Enregistrer mes caméras avec Frigate",
-      "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer et détecter les personnes."
+      "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer quand il voit ce que vous choisissez.",
+      "fields": {
+        "looks_for": {
+          "name": "Quoi chercher",
+          "description": "Sans rien choisir, Frigate a les caméras et les laisse tranquilles."
+        }
+      }
     }
   },
   "triggers": {
-    "person_seen": {
-      "name": "Une personne est vue",
-      "description": "Se déclenche quand Frigate voit une personne sur une caméra que vous choisissez."
+    "something_seen": {
+      "name": "Quelque chose est vu",
+      "description": "Se déclenche quand Frigate voit quelque chose sur la caméra de votre choix.",
+      "fields": {
+        "kinds": {
+          "name": "Quoi",
+          "description": "Sans rien choisir, tout ce que Frigate y cherche."
+        }
+      }
     }
   }
 }

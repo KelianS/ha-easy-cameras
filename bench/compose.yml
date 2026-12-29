@@ -76,6 +76,7 @@ services:
     attach: false
     volumes:
       - ./camera/tapo-c200.yml:/mediamtx.yml:ro
+      - ./camera/car.png:/camera/car.png:ro
     healthcheck:
       test: ffprobe -v error -rtsp_transport tcp rtsp://fixture-user:fixture-pass@localhost:554/stream1
       interval: 2s

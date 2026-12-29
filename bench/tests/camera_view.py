@@ -20,7 +20,7 @@ from conftest import (
 )
 from playwright.sync_api import CDPSession, Locator, Page, expect
 import pytest
-from pytest_bdd import then, when
+from pytest_bdd import parsers, then, when
 import requests
 
 NAME = "Front door"
@@ -310,6 +310,14 @@ def view_shows_that_person(phone: Page) -> None:
     assert unquote(phone.url).split("/")[-3] == "front_door"
 
 
+@then("its view lists that car, and its video one press away")
+def view_lists_that_car(phone: Page) -> None:
+    line = last_seen(open_its_detections(phone))
+    expect(line.locator("b")).to_have_text("Car")
+    line.tap()
+    its_video_plays(phone)
+
+
 def shows_the_last_person(card: Locator) -> None:
     """Make sure the list starts with the person Frigate saw, and says when."""
     line = last_seen(card)
@@ -411,6 +419,39 @@ def switch_recording(
         "The switch showing what is",
     )
     return None if answer == way else answer
+
+
+# Choose what Frigate looks for
+
+
+def choice(page: Page) -> Locator:
+    """Return the dialog that asks what Frigate should look for."""
+    dialog = page.get_by_role("dialog", name="What should Frigate look for?")
+    expect(dialog).to_be_visible(timeout=OPENS)
+    return dialog
+
+
+def tick(page: Page, *kinds: str) -> None:
+    """Leave only these ticked, then save."""
+    dialog = choice(page)
+    for line in dialog.locator("label:visible").all():
+        line.get_by_role("checkbox").set_checked(line.inner_text().strip() in kinds)
+    dialog.get_by_role("button", name="Save").tap()
+    # Frigate, then Home Assistant, take it in.
+    expect(dialog).to_have_count(0, timeout=60_000)
+
+
+@when(parsers.re("I choose (?P<kind>nothing|people), in its view"))
+def choose_in_its_view(phone: Page, kind: str) -> None:
+    card = open_view(phone)
+    line = card.get_by_role("button", name=re.compile("Frigate looks for"))
+    before, after = (
+        ("People", "Nothing") if kind == "nothing" else ("Nothing", "People")
+    )
+    expect(line).to_contain_text(before, timeout=OPENS)
+    line.tap()
+    tick(phone, after)
+    expect(line).to_contain_text(after, timeout=OPENS)
 
 
 # On a dashboard of my own

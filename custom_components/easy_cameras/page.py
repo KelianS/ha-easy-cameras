@@ -22,12 +22,12 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
-from . import card, frigate, onvif
+from . import card, frigate, kinds, onvif
 from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
 
 # What Home Assistant's pages load, and what each says of itself where Home Assistant
 # lists it: this page among the dashboards, one camera among the cards.
-SCRIPTS = {"page.js": "page", "card.js": "card"}
+SCRIPTS = {"page.js": "page", "card.js": "card", "kinds.js": None}
 
 HERE = Path(__file__).parent
 
@@ -226,12 +226,8 @@ class CamerasPage:
                     "name": texts["send_to_frigate"],
                     "show_icon": False,
                     "grid_options": {"columns": 12, "rows": 1},
-                    **_press(
-                        {
-                            "action": "perform-action",
-                            "perform_action": f"{DOMAIN}.send_to_frigate",
-                        }
-                    ),
+                    # What kinds.js waits for.
+                    **_press({"action": "fire-dom-event", DOMAIN: {}}),
                 }
             )
         if cameras:
@@ -289,6 +285,7 @@ async def async_setup(hass: HomeAssistant) -> None:
     )
     websocket_api.async_register_command(hass, _async_open)
     card.async_setup(hass)
+    kinds.async_setup(hass)
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/page"})
@@ -321,11 +318,9 @@ async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
     for script, description in SCRIPTS.items():
         content = await hass.async_add_executor_job((HERE / script).read_bytes)
         # Another address for another script: browsers keep the one they have.
-        about = {
-            "title": texts["cameras"],
-            "description": texts[description],
-            "v": sha256(content).hexdigest()[:8],
-        }
+        about = {"v": sha256(content).hexdigest()[:8]}
+        if description:
+            about |= {"title": texts["cameras"], "description": texts[description]}
         addresses.append(f"/{DOMAIN}/{script}?{urlencode(about)}")
     async_withdraw(hass)
     page = CamerasPage(hass, entry, addresses)
@@ -372,7 +367,7 @@ def _path(answers: str) -> str:
     return f"camera-{answers.partition('.')[2]}"
 
 
-def _press(action: dict[str, str]) -> dict[str, Any]:
+def _press(action: dict[str, Any]) -> dict[str, Any]:
     """Do the same however long it is pressed: nothing of Home Assistant opens."""
     none = {"action": "none"}
     return {"tap_action": action, "hold_action": none, "double_tap_action": none}

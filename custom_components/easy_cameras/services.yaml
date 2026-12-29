@@ -1,1 +1,9 @@
 send_to_frigate:
+  fields:
+    looks_for:
+      selector:
+        select:
+          translation_key: kind
+          multiple: true
+          custom_value: true
+          options: [person, car, cat, dog, bird, bicycle, motorcycle]

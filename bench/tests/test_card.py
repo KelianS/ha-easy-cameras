@@ -174,7 +174,7 @@ def ready_with_frigate(
     installed(home_assistant)
     add_the_page(home_assistant)
     frigate_is_connected(home_assistant, frigate_line)
-    add_the_camera(home_assistant)
+    add_the_camera(home_assistant, "people")
     says_nothing_of_it(home_assistant)
 
 

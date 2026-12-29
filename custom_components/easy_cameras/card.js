@@ -159,6 +159,15 @@ const STYLE = `
   [aria-checked=true] .track { background: var(--primary-color) }
   [aria-checked=true] .track::after { transform: translateX(18px) }
   [aria-checked=true] .track:dir(rtl)::after { transform: translateX(-18px) }
+  .row {
+    display: flex; align-items: center; gap: 16px; text-align: start;
+    min-height: 64px; padding: 12px 16px; box-sizing: border-box; border-radius: 16px;
+    background: var(--surface);
+  }
+  .row b { font-weight: 500 }
+  .row small { display: block; margin-top: 4px; font-size: 14px; color: var(--quiet) }
+  .row span:first-child { flex: 1; min-width: 0 }
+  .row span + span { font-weight: 500; color: var(--primary-color) }
 
   h3 { margin: 0 0 8px 4px; font-size: 13px; font-weight: 500; color: var(--quiet) }
   h3::first-letter, b span::first-letter { text-transform: uppercase }
@@ -205,6 +214,12 @@ const make = (tag, properties = {}, ...children) => {
   element.append(...children.filter(Boolean));
   return element;
 };
+
+// What Home Assistant's own cards do for the action "fire-dom-event".
+const fire = (card, detail) =>
+  card.dispatchEvent(
+    new CustomEvent("ll-custom", { bubbles: true, composed: true, detail }),
+  );
 
 // Three things that Home Assistant and Frigate's integration do not promise.
 // Without them: narrower margins, a button that opens nothing, Frigate's own title.
@@ -442,19 +457,21 @@ class Camera extends HTMLElement {
   // What goes with this camera: Easy Cameras says it, again when that changes.
   async ask() {
     const { config, _hass: hass } = this;
-    const [about, helpers, localize] = await Promise.all(
+    const [about, helpers, localize, names] = await Promise.all(
       [
         hass.callWS({ type: `${DOMAIN}/camera`, entity: config.entity }),
         window.loadCardHelpers(),
         theWords(hass, "common"),
+        theWords(hass, "selector"),
       ].map((answer) => answer.catch(() => null)),
     );
     if (config !== this.config) return;
-    this.isToAsk = !about?.changes || !helpers || !localize;
+    const isReady = helpers && localize && names;
+    this.isToAsk = !about?.changes || !isReady;
     // Home Assistant is starting, or the line was cut.
-    if (!about || !helpers || !localize)
+    if (!about || !isReady)
       setTimeout(() => this.isConnected && this.ask(), 5000);
-    if (!helpers || !localize) return;
+    if (!isReady) return;
     const now = about ?? this.about ?? {};
     if (this.about && JSON.stringify(now) === JSON.stringify(this.about))
       return;
@@ -462,6 +479,9 @@ class Camera extends HTMLElement {
     this.helpers = helpers;
     this.word = (key, values) =>
       localize(`component.${DOMAIN}.common.${key}`, values);
+    this.kind = (kind) =>
+      names(`component.${DOMAIN}.selector.kind.options.${kind}`) ||
+      kind.replaceAll("_", " ");
     this.build();
   }
 
@@ -496,9 +516,15 @@ class Camera extends HTMLElement {
     const { recording, kept, offer } = this.about;
     this.pad = this.turns && this.arrows();
     this.switch = recording && this.recordingSwitch(recording);
-    this.controls = make("div", { className: "panel" }, this.pad, this.switch);
+    this.controls = make(
+      "div",
+      { className: "panel" },
+      this.pad,
+      this.switch,
+      recording && this.lookedFor(recording),
+    );
     this.gone = make("p", { textContent: this.word("controls_back") });
-    this.note = make("p", { textContent: this.word("recording_off") });
+    this.note = make("p");
     this.list = make("div", { className: "panel" }, ...this.offered());
     // A tab is there when it holds something.
     const panels = [
@@ -583,6 +609,27 @@ class Camera extends HTMLElement {
     return button;
   }
 
+  // What Frigate looks for, and for who can change it, how: kinds.js asks.
+  lookedFor(looks_for) {
+    this.kinds = make("small");
+    const about = make(
+      "span",
+      {},
+      make("b", { textContent: this.word("looks_for_now") }),
+      this.kinds,
+    );
+    if (!this._hass.user.is_admin)
+      return make("div", { className: "row" }, about);
+    if (!this.about.is_ours) {
+      const where = this.word("change_in_frigate");
+      about.append(make("small", { textContent: where }));
+      return make("div", { className: "row" }, about);
+    }
+    const onclick = () => fire(this, { [DOMAIN]: { looks_for } });
+    const change = make("span", { textContent: this.word("change") });
+    return make("button", { className: "row", onclick }, about, change);
+  }
+
   // Why there is nothing to see again, and for who can change it, how.
   offered() {
     const { offer } = this.about;
@@ -594,10 +641,7 @@ class Camera extends HTMLElement {
       type: "button",
       name: this.word("send_to_frigate"),
       show_icon: false,
-      tap_action: {
-        action: "perform-action",
-        perform_action: `${DOMAIN}.send_to_frigate`,
-      },
+      tap_action: { action: "fire-dom-event", [DOMAIN]: {} },
       hold_action: NOTHING,
     });
     return [why, this.native(send)];
@@ -653,6 +697,15 @@ class Camera extends HTMLElement {
       this.switch.disabled = !isThere(recording);
     }
     this.note.hidden = !picture || state(recording) !== "off";
+    // While Frigate does not answer, what it looked for stays.
+    const kinds = this._hass.states[recording]?.attributes.looks_for;
+    if (kinds) {
+      this.kinds.textContent =
+        kinds.map(this.kind).join(", ") || this.word("looks_for_nothing");
+      this.note.textContent = this.word(
+        kinds.length ? "recording_off" : "nothing_looked_for",
+      );
+    }
     if (picture !== this.picture) {
       // From Frigate's picture to the camera's own, one looks at the same place.
       const isSamePlace = this.picture && picture;

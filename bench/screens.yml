@@ -10,7 +10,8 @@ services:
       - -c
       - >-
         sed -E
-        -e 's#testsrc2=size=([0-9]+)x([0-9]+):rate=([0-9]+)#movie=/scene.jpg,loop=-1:1,setpts=N/\3/TB,scale=\1:\2:force_original_aspect_ratio=increase,crop=\1:\2#'
+        -e 's#(testsrc2|smptebars)=size=([0-9]+)x([0-9]+):rate=([0-9]+)#movie=/scene.jpg,loop=-1:1,setpts=N/\4/TB,scale=\2:\3:force_original_aspect_ratio=increase,crop=\2:\3#'
+        -e 's#y=40\[still\]#y=H[still]#'
         -e 's# -g # -threads 1 -qp 23 -i_qfactor 0.5 -g #'
         /mediamtx.yml > /scene.yml && exec /mediamtx /scene.yml
 

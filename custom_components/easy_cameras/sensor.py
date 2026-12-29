@@ -1,11 +1,11 @@
-"""When each camera last saw a person, and that the Cameras page changed."""
+"""When each camera last saw something, and that the Cameras page changed."""
 
 from datetime import timedelta
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import async_track_state_change_event
@@ -26,7 +26,7 @@ async def async_setup_entry(
     for camera in entry.subentries.values():
         if camera.data[CONF_FRIGATE]:
             async_add_entities(
-                [LastPerson(camera)],
+                [LastSeen(camera)],
                 update_before_add=True,
                 config_subentry_id=camera.subentry_id,
             )
@@ -57,41 +57,48 @@ class PageChanges(SensorEntity):
         self.async_on_remove(async_dispatcher_connect(self.hass, page.CHANGED, count))
 
 
-class LastPerson(SensorEntity):
-    """When a camera last saw a person: by Frigate's clock, not by its photo's."""
+class LastSeen(SensorEntity):
+    """When a camera last saw something: by Frigate's clock, not by its photo's."""
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_has_entity_name = True
-    _attr_translation_key = "last_person"
+    _attr_translation_key = "last_seen"
 
     def __init__(self, camera: ConfigSubentry) -> None:
         """Keep the camera, whose name tells the sensors apart."""
         self._camera = camera
+        self._unfollow: CALLBACK_TYPE = lambda: None
         self._attr_unique_id = camera.subentry_id
         self._attr_translation_placeholders = {"name": camera.title}
 
     async def async_added_to_hass(self) -> None:
         """Ask Frigate again as soon as there is news."""
+        self.async_on_remove(frigate.async_when_started(self.hass, self._follow))
+        self.async_on_remove(lambda: self._unfollow())
+        self._follow()
+
+    @callback
+    def _follow(self) -> None:
+        """Hear of each photo: Frigate's integration receives it again and again."""
 
         @callback
         def ask_again(*_: object) -> None:
             self.async_schedule_update_ha_state(True)
 
-        self.async_on_remove(frigate.async_when_started(self.hass, ask_again))
-        # Frigate's integration receives its photo of that person again and again.
-        if (server := frigate.connected(self.hass)) and (
-            photo := frigate.person_entity(
+        self._unfollow()
+        if server := frigate.connected(self.hass):
+            photos = frigate.photo_entities(
                 self.hass, server, self._camera.data[CONF_FRIGATE]
             )
-        ):
-            self.async_on_remove(
-                async_track_state_change_event(self.hass, photo, ask_again)
+            self._unfollow = async_track_state_change_event(
+                self.hass, photos, ask_again
             )
+        ask_again()
 
     async def async_update(self) -> None:
         """Ask Frigate."""
         try:
-            self._attr_native_value = await frigate.async_last_person(
+            self._attr_native_value = await frigate.async_last_seen(
                 self.hass, frigate.running(self.hass), self._camera.data[CONF_FRIGATE]
             )
         except CannotAdd:

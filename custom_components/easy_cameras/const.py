@@ -15,14 +15,20 @@ CONF_FRIGATE_IS_OURS = "frigate_is_ours"
 CONF_STREAMS = "streams"
 CONF_CAN_TURN = "can_turn"
 
+# What the user asks Frigate to look for, in Frigate's own names.
+CONF_LOOKS_FOR = "looks_for"
+
 # What Easy Cameras itself holds: how to sign in to a Frigate that asks for it.
 CONF_FRIGATE_ACCOUNT = "frigate_account"
+# And the cameras Frigate may have kept when it stopped answering as it took them.
+CONF_LEFT = "left_in_frigate"
 
 
 class CannotAdd(Exception):
     """The camera cannot be added, for a reason the translations explain."""
 
-    def __init__(self, reason: str) -> None:
-        """Keep the reason."""
+    def __init__(self, reason: str, left: str | None = None) -> None:
+        """Keep the reason, and the camera Frigate may have all the same."""
         super().__init__(reason)
         self.reason = reason
+        self.left = left
