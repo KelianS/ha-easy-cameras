@@ -250,7 +250,7 @@ def sign_in(
 
 def pick(dialog: Dialog, camera: str = "camera", **answers: str) -> None:
     dialog.answer(camera=address(camera))
-    dialog.answer(name=NAME, **(ACCOUNT | answers))
+    dialog.answer(**({"name": NAME} | ACCOUNT | answers))
 
 
 when('I pick it, call it "Front door" and type its password')(pick)
@@ -338,6 +338,14 @@ def add_the_camera(home_assistant: HomeAssistant) -> Dialog:
     return dialog
 
 
+@when('I add the camera "Garden"')
+def add_another_camera(home_assistant: HomeAssistant) -> None:
+    ask_camera("blind", "another")
+    dialog = sign_in(home_assistant, "blind", name="Garden")
+    dialog.choose("finish")
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+
+
 # In Home Assistant
 
 
@@ -367,8 +375,9 @@ def add_it_without_easy_cameras(home_assistant: HomeAssistant) -> None:
 @then("Home Assistant shows my camera")
 def shows_my_camera(home_assistant: HomeAssistant) -> None:
     def shown() -> bool:
-        [camera] = home_assistant.cameras()
-        return camera["state"] != "unavailable"
+        # Frigate counts for a while the one that was removed.
+        states = [camera["state"] for camera in home_assistant.cameras()]
+        return len(states) == 1 and states != ["unavailable"]
 
     wait_for(shown, "The camera")
     assert len(home_assistant.visible_cameras()) == 1
@@ -907,10 +916,13 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
 @when('I remove "Front door"')
 def remove_it(home_assistant: HomeAssistant) -> None:
     [entry] = home_assistant.entries("easy_cameras")
-    [camera] = home_assistant.ask(
-        "config_entries/subentries/list", entry_id=entry["entry_id"]
-    )
-    assert camera["title"] == NAME
+    [camera] = [
+        camera
+        for camera in home_assistant.ask(
+            "config_entries/subentries/list", entry_id=entry["entry_id"]
+        )
+        if camera["title"] == NAME
+    ]
     time.sleep(FRIGATE_SETTLES)
     home_assistant.ask(
         "config_entries/subentries/delete",
@@ -1278,6 +1290,47 @@ def go_on_without_frigate(home_assistant: HomeAssistant, dialog: Dialog) -> None
 def frigate_no_longer_has_it() -> None:
     wait_for(lambda: not frigate_cameras(), "Frigate without the camera")
     assert ask_frigate("GET", "config")["go2rtc"]["streams"] == {}
+
+
+@then('Frigate still looks for people on "Garden"')
+def frigate_still_looks_on_the_other() -> None:
+    wait_for(
+        lambda: list(frigate_cameras()) == ["garden"], "Frigate without the camera"
+    )
+    camera = frigate_cameras()["garden"]
+    assert camera["detect"]["enabled"]
+    assert "person" in camera["objects"]["track"]
+    # It still reads the picture, now that it no longer counts the other camera.
+    wait_for(
+        lambda: (
+            list(counted := ask_frigate("GET", "stats")["cameras"]) == ["garden"]
+            and counted["garden"]["camera_fps"] > 0
+        ),
+        "Frigate's picture of the other camera",
+    )
+
+
+@then('Home Assistant still knows what "Garden" sees')
+def still_knows_what_the_other_sees(home_assistant: HomeAssistant) -> None:
+    def known() -> dict[str, str]:
+        return {
+            state["entity_id"]: state["state"]
+            for state in home_assistant.cameras(all_kinds=True)
+        }
+
+    # Until Home Assistant followed Frigate, nothing could be wrong yet.
+    wait_for(
+        lambda: "camera.front_door" not in known(), "Home Assistant without the camera"
+    )
+    people = "sensor.garden_person_count"
+    wait_for(
+        lambda: known().get(people, "unavailable") != "unavailable",
+        "What Frigate says of the other camera",
+        seconds=20,
+    )
+    assert known()["sensor.garden_review_status"] != "unavailable"
+    announce("frigate/garden/person", b"1", kept=False)
+    wait_for(lambda: known()[people] == "1", "The person in Home Assistant")
 
 
 def noticed(

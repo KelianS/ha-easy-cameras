@@ -62,6 +62,13 @@ Feature: Frigate, for those who use it
     And I remove "Front door"
     Then Frigate no longer has it
 
+  Scenario: Remove one camera of two
+    When I add the camera "Front door"
+    And I add the camera "Garden"
+    And I remove "Front door"
+    Then Frigate still looks for people on "Garden"
+    And Home Assistant still knows what "Garden" sees
+
   Scenario: Add a camera back without Easy Cameras
     When I add the camera "Front door"
     And I remove "Front door"
