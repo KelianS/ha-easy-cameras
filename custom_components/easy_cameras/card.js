@@ -209,6 +209,7 @@ function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
   let x = 0;
   let y = 0;
   let travelled = 0;
+  let isOurs = false; // The last press: what `stage` holds must not hear it.
   let lastPress = 0;
   let lastScroll = 0;
 
@@ -237,8 +238,9 @@ function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
   };
 
   stage.addEventListener("pointerdown", (event) => {
-    if (!fingers.size) travelled = 0;
     fingers.set(event.pointerId, inside(event));
+    // Two fingers never press.
+    travelled = fingers.size > 1 ? Infinity : 0;
     if (zoom > 1 || fingers.size > 1)
       for (const finger of fingers.keys()) stage.setPointerCapture(finger);
   });
@@ -252,8 +254,23 @@ function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
     if (fingers.size === 2) closer(wider / (wide || 1), from, to);
     else if (zoom > 1) closer(1, from, to);
   });
-  for (const end of ["pointerup", "pointercancel"])
-    stage.addEventListener(end, ({ pointerId }) => fingers.delete(pointerId));
+  // Not on a click: right after a drag, a browser does not make one.
+  stage.addEventListener("pointerup", (event) => {
+    if (!fingers.delete(event.pointerId) || fingers.size) return;
+    const moved = travelled > STILL;
+    isOurs = zoom > 1 || moved;
+    if (moved) return;
+    const twice = event.timeStamp - lastPress < TWICE;
+    lastPress = twice ? 0 : event.timeStamp;
+    if (zoom > 1) {
+      pressed();
+      if (twice) put(1);
+    } else if (twice && zoomsOnTwoPresses())
+      closer(PRESS_ZOOM, inside(event), inside(event));
+  });
+  stage.addEventListener("pointercancel", ({ pointerId }) =>
+    fingers.delete(pointerId),
+  );
   // Two fingers are ours, never the page's.
   stage.addEventListener(
     "touchstart",
@@ -265,19 +282,10 @@ function zoomable(stage, { zoomed, pressed, zoomsOnTwoPresses }) {
   stage.addEventListener(
     "click",
     (event) => {
-      const moved = travelled > STILL;
-      const twice = event.timeStamp - lastPress < TWICE;
-      lastPress = twice ? 0 : event.timeStamp;
-      if (zoom > 1 || moved) {
-        event.stopPropagation();
-        event.preventDefault();
-      }
-      if (moved) return;
-      if (zoom > 1) {
-        pressed();
-        if (twice) put(1);
-      } else if (twice && zoomsOnTwoPresses())
-        closer(PRESS_ZOOM, inside(event), inside(event));
+      if (!isOurs) return;
+      isOurs = false;
+      event.stopPropagation();
+      event.preventDefault();
     },
     true,
   );
