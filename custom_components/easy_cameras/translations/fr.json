@@ -18,7 +18,16 @@
       },
       "frigate_account": {
         "title": "Se connecter à Frigate",
-        "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+        "description": "Frigate demande un compte : celui avec lequel vous l'ouvrez. Il doit être administrateur.",
+        "data": {
+          "username": "Nom d'utilisateur",
+          "password": "Mot de passe",
+          "verify_ssl": "Vérifier le certificat de Frigate"
+        }
+      },
+      "frigate_certificate": {
+        "title": "Se connecter à Frigate",
+        "description": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : désactivez la vérification du certificat.\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
         "data": {
           "username": "Nom d'utilisateur",
           "password": "Mot de passe",
@@ -80,7 +89,27 @@
         },
         "frigate_account": {
           "title": "Se connecter à Frigate",
-          "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+          "description": "Frigate demande un compte : celui avec lequel vous l'ouvrez. Il doit être administrateur.",
+          "data": {
+            "username": "Nom d'utilisateur",
+            "password": "Mot de passe",
+            "verify_ssl": "Vérifier le certificat de Frigate",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        },
+        "frigate_certificate": {
+          "title": "Se connecter à Frigate",
+          "description": "Home Assistant ne fait pas confiance au certificat de Frigate. C'est habituel quand Frigate l'a fabriqué lui-même : désactivez la vérification du certificat.\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
+          "data": {
+            "username": "Nom d'utilisateur",
+            "password": "Mot de passe",
+            "verify_ssl": "Vérifier le certificat de Frigate",
+            "without_frigate": "Continuer sans Frigate"
+          }
+        },
+        "frigate_behind_another": {
+          "title": "Se connecter à Frigate",
+          "description": "Une autre connexion est demandée avant Frigate, et Easy Cameras ne sait pas la passer.",
           "data": {
             "username": "Nom d'utilisateur",
             "password": "Mot de passe",

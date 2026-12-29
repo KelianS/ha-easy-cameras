@@ -1068,15 +1068,12 @@ def frigate_starts_to_ask(
 
 @then("I am asked for Frigate's account")
 def asked_for_frigates_account(home_assistant: HomeAssistant, dialog: Dialog) -> None:
-    assert (dialog.screen["type"], dialog.screen["step_id"]) == (
-        "form",
-        "frigate_account",
-    )
+    assert dialog.screen["type"] == "form"
     asked = [field["name"] for field in dialog.screen["data_schema"]]
     assert asked == ["username", "password", "verify_ssl", "without_frigate"]
-    texts = home_assistant.texts("config_subentries")
-    assert texts["camera.step.frigate_account.title"] == "Sign in to Frigate"
-    assert said_before_typing(home_assistant, dialog)
+    title = f"camera.step.{dialog.screen['step_id']}.title"
+    assert home_assistant.texts("config_subentries")[title] == "Sign in to Frigate"
+    assert "administrator" in said_before_typing(home_assistant, dialog)
     # Nothing that Frigate's integration signed in with was borrowed.
     assert frigate_cameras() == {}
 
@@ -1085,14 +1082,12 @@ def said_before_typing(home_assistant: HomeAssistant, dialog: Dialog) -> str:
     """Return why the account is asked, which is not said as a mistake of the user."""
     assert not dialog.screen["errors"]
     where = f"camera.step.{dialog.screen['step_id']}.description"
-    assert home_assistant.texts("config_subentries")[where].startswith("{why}\n\n")
-    return dialog.screen["description_placeholders"]["why"]
+    return home_assistant.texts("config_subentries")[where]
 
 
 def refused_with(home_assistant: HomeAssistant, dialog: Dialog) -> str:
     """Return what is said in red once an account was typed."""
     [reason] = dialog.screen["errors"].values()
-    assert dialog.screen["description_placeholders"] == {"why": ""}
     return home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
 
 
@@ -1100,10 +1095,10 @@ def refused_with(home_assistant: HomeAssistant, dialog: Dialog) -> str:
 def told_of_the_certificate(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     told = said_before_typing(home_assistant, dialog)
     assert told.startswith("Home Assistant does not trust Frigate's certificate.")
-    assert told.endswith("switch off the check of the certificate.")
+    assert "switch off the check of the certificate." in told
     # And again to who only types the account.
     dialog.answer(**FRIGATE_ACCOUNT)
-    assert refused_with(home_assistant, dialog) == told
+    assert told.startswith(refused_with(home_assistant, dialog))
 
 
 def type_frigates_account(dialog: Dialog, **account: str) -> None:
