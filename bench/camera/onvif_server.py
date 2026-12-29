@@ -24,6 +24,7 @@ from typing import NamedTuple
 import xml.etree.ElementTree as ET
 
 CONTROL_PORT = 9999
+PICTURE = ("127.0.0.1", 5555)
 USERNAME = "fixture-user"
 PASSWORD = "fixture-pass"
 RECORDED_HOST = "192.0.2.10"
@@ -188,6 +189,32 @@ def _set_clock(body: str) -> str:
     return body
 
 
+def drive_car(where: str) -> None:
+    """Move the car of the picture: ffmpeg's filter "zmq" takes orders, one a call."""
+
+    def part(content: bytes, flags: int = 0) -> bytes:
+        return bytes([flags, len(content)]) + content
+
+    with socket.create_connection(PICTURE, timeout=10) as line:
+        heard = line.makefile("rb")
+
+        def hear() -> bytes:
+            _, size = heard.read(2)
+            return heard.read(size)
+
+        # Who we are, how we speak, then an empty part before the order.
+        line.sendall(b"\xff" + bytes(8) + b"\x7f\x03\x00" + b"NULL".ljust(52, b"\x00"))
+        heard.read(64)
+        line.sendall(
+            part(b"\x05READY\x0bSocket-Type\x00\x00\x00\x03REQ", flags=4)
+            + part(b"", flags=1)
+            + part(f"overlay@car x {where}".encode())
+        )
+        answer = [hear(), hear(), hear()][-1]
+        if not answer.startswith(b"0 "):
+            raise RuntimeError(answer)
+
+
 class Handler(BaseHTTPRequestHandler):
     """The camera's HTTP server."""
 
@@ -211,12 +238,18 @@ class Control(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         """Switch the camera (/on, /off), or read /refusals and /moves.
 
-        Or bolt it (/fixed), or keep it from saying where its small picture is (/shy).
+        Or bolt it (/fixed), or keep it from saying where its small picture is (/shy),
+        or have a car drive by in front of it, again and again (/car, /no-car).
         """
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
         if self.path == "/moves":
             return _send(self, 200, json.dumps(self.camera.moves), "application/json")
+        if self.path in ("/car", "/no-car"):
+            # From one side to the other in 20 seconds, or out of the picture.
+            across = "mod(t/20,1)*(W+w)-w"
+            drive_car(across if self.path == "/car" else "W")
+            return _send(self, 200, "", "text/plain")
         if self.path in ("/fixed", "/shy"):
             self.camera.turns = self.path != "/fixed"
             self.camera.says_all = self.path != "/shy"
