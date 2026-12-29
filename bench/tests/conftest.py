@@ -356,7 +356,7 @@ class FrigateLine:
         self.is_cut, self._refuses = False, None
 
     def _hang_up_all(self) -> None:
-        for call in self._calls:
+        for call in list(self._calls):
             _hang_up(call)
 
     def _listen(self, listener: socket.socket) -> None:

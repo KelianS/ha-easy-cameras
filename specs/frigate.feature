@@ -16,11 +16,17 @@ Feature: Frigate, for those who use it
   Scenario: Choose what a camera looks for
     When I add the camera "Front door", and choose people and cars
     Then Frigate looks for people and cars in the small picture of "Front door"
+    And Home Assistant shows "Front door" only once
 
   Scenario: Change my mind
     When I add the camera "Front door", and choose people
     And I choose nothing, in its view
     Then Frigate has "Front door", and neither records it nor looks for anything
+
+  Scenario: What a camera looks for, and someone who is not an administrator
+    When I add the camera "Front door", and choose people
+    And someone who is not an administrator opens its view
+    Then they read that Frigate looks for people, and nothing lets them change it
 
   Scenario: A camera I set in Frigate myself
     Given Frigate already has my camera, looking for cars
@@ -86,7 +92,7 @@ Feature: Frigate, for those who use it
     And Home Assistant still knows what "Garden" sees
 
   Scenario: Add a camera back without Easy Cameras
-    When I add the camera "Front door"
+    When I add the camera "Front door", and choose people
     And I remove "Front door"
     And I add it to Home Assistant without Easy Cameras
     Then Home Assistant shows my camera
@@ -110,7 +116,7 @@ Feature: Frigate, for those who use it
     Then I am told that Frigate still has it, and that it asked for an account
 
   Scenario: Uninstall Easy Cameras
-    When I add the camera "Front door"
+    When I add the camera "Front door", and choose people
     And I uninstall Easy Cameras
     Then Home Assistant shows its own picture of "Front door" again, beside Frigate's
 
