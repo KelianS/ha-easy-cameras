@@ -140,11 +140,10 @@ services:
     volumes:
       - ../specs:/specs:ro
 
-  # A real browser in place of the tests, to photograph the product.
+  # The same browser, to photograph the product.
   screens:
-    build:
-      context: tests
-      dockerfile: screens.Dockerfile
+    build: tests
+    command: pytest -q screens.py
     profiles: [screens]
     depends_on: *bench
     # Where Home Assistant looks for the tests, which stand between it and Frigate.
@@ -157,7 +156,9 @@ services:
 
   # The checks that need nothing running: style, and the rules of the repository.
   checks:
-    build: tests
+    build:
+      context: tests
+      target: checks
     profiles: [checks]
     network_mode: none
     working_dir: /repo
