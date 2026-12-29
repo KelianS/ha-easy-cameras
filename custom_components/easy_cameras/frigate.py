@@ -157,7 +157,7 @@ async def async_add(
     with suppress(CannotAdd):
         for kept in ("enabled", "recordings", "snapshots"):
             await _async_set(hass, entry, camera, kept, on=True)
-    await hass.config_entries.async_reload(entry.entry_id)
+    await _async_show_change(hass, entry)
     return camera, True
 
 
@@ -182,6 +182,14 @@ async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> 
         },
     )
     await _async_forget_relays(hass, entry, relays)
+    await _async_show_change(hass, entry)
+
+
+async def _async_show_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Have Frigate's integration list its cameras again: it only does as it starts.
+
+    Only once Frigate took or lost a camera of ours, because the user said so.
+    """
     await hass.config_entries.async_reload(entry.entry_id)
 
 
