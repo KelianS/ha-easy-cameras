@@ -348,6 +348,8 @@ def test_photos_should_be_given_back_when_nobody_looks_at_them(
 ) -> None:
     for _ in range(2):
         ask_frigate("POST", "events/front_door/person/create", json={"duration": 1})
+    # Frigate says yes before it lists them.
+    wait_for(lambda: len(ask_frigate("GET", "events")) == 2, "Both in Frigate")
     phone.add_init_script(WATCH_PHOTOS)
 
     def kept() -> int:
@@ -360,7 +362,8 @@ def test_photos_should_be_given_back_when_nobody_looks_at_them(
     ask_frigate("DELETE", f"events/{ask_frigate('GET', 'events')[0]['id']}")
     back_to_the_controls(phone)
     card.get_by_role("tab", name="Detections").tap()
-    soon(lambda: kept() == 1, "One photo")
+    # Before Frigate forgets its copy of the list, which it gives for 5 seconds.
+    soon(lambda: kept() == 1, "One photo", 4)
 
     phone.locator("ha-icon-button-arrow-prev").tap()
     soon(lambda: kept() == 0, "No photo")

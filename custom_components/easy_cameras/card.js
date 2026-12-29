@@ -803,7 +803,9 @@ class Camera extends HTMLElement {
     try {
       const found = await this._hass.callWS({
         type: "media_source/browse_media",
-        media_content_id: where,
+        // Frigate gives the same answer for 5 seconds: another "after", long
+        // before any clip, makes each question new.
+        media_content_id: where.replace("///", `/${Date.now() % 1e9}//`),
       });
       clips = found.children.filter((clip) => clip.can_play).slice(0, LISTED);
     } catch {
