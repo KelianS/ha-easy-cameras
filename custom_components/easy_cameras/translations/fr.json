@@ -294,6 +294,18 @@
     "no_arrows_unexpected": {
       "title": "La caméra {name} ne peut pas encore tourner",
       "description": "Vous voyez la caméra {name}, mais {integration}, qui la fait tourner, a demandé quelque chose qu'Easy Cameras ne connaît pas.\n\n[Ajoutez la caméra dans {integration}]({add}). Les flèches arrivent ensuite toutes seules, et cette notification disparaît."
+    },
+    "no_arrows_no_account": {
+      "title": "La caméra {name} ne peut pas encore tourner",
+      "description": "{integration} fait tourner cette caméra avec son nom d'utilisateur et son mot de passe. Easy Cameras les lit dans l'intégration ONVIF de Home Assistant, avec l'adresse de la vidéo, et n'a pas obtenu cette adresse. Easy Cameras réessaie au prochain démarrage de Home Assistant."
+    },
+    "no_arrows_switched_off": {
+      "title": "La caméra {name} ne peut pas tourner : elle est désactivée dans {integration}",
+      "description": "{integration} connaît la caméra {name}, mais quelqu'un l'y a désactivée. [Ouvrez {integration}]({open}) et réactivez-la. Les flèches arrivent ensuite toutes seules, et cette notification disparaît."
+    },
+    "no_arrows_not_started": {
+      "title": "La caméra {name} ne peut pas tourner : {integration} n'a pas pu démarrer",
+      "description": "{integration} connaît la caméra {name}, mais n'a pas pu démarrer avec elle. [Ouvrez {integration}]({open}) : la raison y est écrite. Les flèches arrivent toutes seules dès que cela remarche, et cette notification disparaît."
     }
   },
   "selector": {

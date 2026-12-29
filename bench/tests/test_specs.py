@@ -1,6 +1,7 @@
 """Play the scenarios of specs/. A step checks all that its sentence says."""
 
 import base64
+from collections.abc import Callable
 from datetime import datetime
 import io
 import json
@@ -321,7 +322,8 @@ def told(dialog: Dialog, what: str) -> None:
 
 @then("the camera refused the password only once")
 def refused_only_once() -> None:
-    assert ask_camera("camera", "refusals") == "1"
+    refusals = ask_camera("camera", "refusals"), ask_camera("v380", "v380-refusals")
+    assert sorted(refusals) == ["0", "1"]
 
 
 @when("I type the password of the quiet camera", target_fixture="dialog")
@@ -473,9 +475,7 @@ def calls_it_by_its_name(home_assistant: HomeAssistant) -> None:
 
 
 @when("I give Home Assistant the new address of the camera")
-def give_its_new_address(
-    home_assistant: HomeAssistant, camera: str = "camera", port: int = 2020
-) -> None:
+def give_its_new_address(home_assistant: HomeAssistant) -> None:
     [entry] = home_assistant.entries("onvif")
     # The simulated camera also answers to its name.
     dialog = Dialog(
@@ -484,10 +484,10 @@ def give_its_new_address(
         "onvif",
         entry_id=entry["entry_id"],
     )
-    dialog.answer(host=camera, port=port, **ACCOUNT)
+    dialog.answer(host="camera", port=2020, **ACCOUNT)
     assert dialog.screen["reason"] == "reconfigure_successful", dialog.screen
     wait_for(
-        lambda: f"http://{camera}:{port}" in home_assistant.links("onvif"),
+        lambda: "http://camera:2020" in home_assistant.links("onvif"),
         "Home Assistant reading the camera there",
     )
 
@@ -1103,11 +1103,13 @@ when("I install V380 Local")(have_v380_local)
 
 
 @given("V380 Local already has my camera", target_fixture="v380_local")
-def v380_local_already_has_it(home_assistant: HomeAssistant) -> bool:
+def v380_local_already_has_it(
+    home_assistant: HomeAssistant, host: str | None = None
+) -> bool:
     have_v380_local(home_assistant)
     ask_camera("v380", "whole")
     dialog = home_assistant.open("v380_local")
-    dialog.answer(host=address("v380"), **ACCOUNT)
+    dialog.answer(host=host or address("v380"), **ACCOUNT)
     assert dialog.screen["type"] == "create_entry", dialog.screen
     return True
 
@@ -1148,6 +1150,18 @@ def added_as_before(home_assistant: HomeAssistant, dialog: Dialog, phone: Page) 
 
 
 @when('I add the camera "Front door", a V380')
+def add_a_v380(home_assistant: HomeAssistant, v380_local: bool) -> None:
+    add_the_v380(home_assistant, v380_local)
+    if v380_local:
+        v380_local_has_it(home_assistant)
+
+
+@when('I add the camera "Front door", a V380 that refuses this password')
+def add_a_v380_that_refuses(home_assistant: HomeAssistant, v380_local: bool) -> None:
+    # Over ONVIF, this camera takes any.
+    add_the_v380(home_assistant, v380_local, password="wrong")
+
+
 def add_the_v380(
     home_assistant: HomeAssistant, v380_local: bool, how: str = "whole", **answers: str
 ) -> None:
@@ -1163,18 +1177,29 @@ def an_older_one_added_it(home_assistant: HomeAssistant, v380_local: bool) -> No
     add_the_v380(home_assistant, v380_local)
     newer = {"protocol", "turned_by", "turned_by_is_ours"}
 
-    def older() -> dict[str, Any] | None:
-        """Return what Home Assistant keeps, once it wrote it, as it was before."""
-        stored = json.loads(STORED.read_text())
-        for entry in stored["data"]["entries"]:
+    def forget(entries: list[dict[str, Any]]) -> bool:
+        for entry in entries:
             for camera in entry["subentries"]:
                 if newer <= camera["data"].keys():
                     for key in newer:
                         del camera["data"][key]
-                    return stored
-        return None
+                    return True
+        return False
 
-    STORED.write_text(json.dumps(wait_for(older, "All that is kept of the camera")))
+    rewrite(home_assistant, forget)
+
+
+def rewrite(
+    home_assistant: HomeAssistant, change: Callable[[list[dict[str, Any]]], bool]
+) -> None:
+    """Change what Home Assistant keeps of its integrations, and restart it."""
+
+    def changed() -> dict[str, Any] | None:
+        stored = json.loads(STORED.read_text())
+        return stored if change(stored["data"]["entries"]) else None
+
+    # It writes what it keeps a moment later.
+    STORED.write_text(json.dumps(wait_for(changed, "What Home Assistant keeps")))
     restarts(home_assistant)
 
 
@@ -1211,18 +1236,57 @@ def turns_left_one_step() -> None:
 
 @then("its live video plays, and it has no arrows in its view")
 def plays_without_arrows(home_assistant: HomeAssistant, phone: Page) -> None:
-    wait_for(lambda: home_assistant.notices("no_arrows_missing"), "The notice")
+    wait_for(
+        lambda: [
+            notice
+            for notice in home_assistant.ask("repairs/list_issues")["issues"]
+            if notice["issue_id"].startswith("no_arrows_")
+        ],
+        "The notice",
+    )
     has_no_arrows(phone)
+
+
+def why_no_arrows(home_assistant: HomeAssistant, why: str) -> tuple[str, str]:
+    """Return the title and the words of the notice about a camera without arrows."""
+    [notice] = wait_for(
+        lambda: home_assistant.notices(f"no_arrows_{why}"), f"The notice: {why}"
+    )
+    texts, about = home_assistant.texts("issues"), notice["translation_placeholders"]
+    title, told = (
+        texts[f"no_arrows_{why}.{part}"].format(**about)
+        for part in ("title", "description")
+    )
+    return title, told
+
+
+@then("I am told that it refused the password, and to add it in V380 Local myself")
+def told_that_it_refused(home_assistant: HomeAssistant) -> None:
+    title, told = why_no_arrows(home_assistant, "invalid_auth")
+    assert title == f"The camera {NAME} cannot be turned: it refused the password"
+    assert (
+        "[Add the camera in V380 Local]"
+        "(/config/integrations/dashboard/add?domain=v380_local)"
+    ) in told
+
+
+@when("I remove it from V380 Local")
+def remove_it_from_v380_local(home_assistant: HomeAssistant) -> None:
+    [entry] = home_assistant.entries("v380_local")
+    home_assistant.remove(entry)
+
+
+@then("V380 Local does not get it back")
+def v380_local_does_not_get_it_back(home_assistant: HomeAssistant) -> None:
+    restarts(home_assistant)
+    # Longer than it took to give it.
+    time.sleep(5)
+    assert home_assistant.entries("v380_local") == []
 
 
 @then("I am told to install V380 Local to turn it, one press away")
 def told_to_install_v380_local(home_assistant: HomeAssistant) -> None:
-    [notice] = home_assistant.notices("no_arrows_missing")
-    texts, about = home_assistant.texts("issues"), notice["translation_placeholders"]
-    title, told = (
-        texts[f"no_arrows_missing.{part}"].format(**about)
-        for part in ("title", "description")
-    )
+    title, told = why_no_arrows(home_assistant, "missing")
     assert title == f"Install V380 Local to turn the camera {NAME}"
     assert (
         "[Open V380 Local in the Marketplace](https://my.home-assistant.io/redirect/"

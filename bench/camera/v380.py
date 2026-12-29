@@ -48,6 +48,7 @@ class V380(socketserver.ThreadingTCPServer):
         self.account = username.encode(), password.encode()
         self.questions = 0
         self.refusals = 0
+        self.is_silent = False
         self.moves: list[str] = []
         self.tickets: set[int] = set()
         threading.Thread(target=self.serve_forever, daemon=True).start()
@@ -77,7 +78,9 @@ class Line(socketserver.BaseRequestHandler):
         """Answer the first message, then play the video if it asked for it."""
         frame = _read(self.request, 256)
         command = int.from_bytes(frame[:4], "little") if frame else None
-        if command == LOG_IN:
+        if command and self.server.is_silent:
+            _read(self.request, 1)
+        elif command == LOG_IN:
             self.request.sendall(self.server.log_in(frame))
         elif command == OPEN_VIDEO and _ticket(frame) in self.server.tickets:
             self.request.sendall(struct.pack("<ii24x", VIDEO_OPENED, VIDEO_TOKEN))

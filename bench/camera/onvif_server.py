@@ -267,6 +267,16 @@ def _copy(source: socket.socket, target: socket.socket) -> None:
             end.shutdown(socket.SHUT_RDWR)
 
 
+class AnotherProtocol(socketserver.BaseRequestHandler):
+    """What answers at once, and as long as a V380, but not as one."""
+
+    def handle(self) -> None:
+        """Answer whatever is said."""
+        self.request.recv(256)
+        self.request.sendall(b"HTTP/1.1 400 Bad Request\r\n".ljust(256))
+        self.request.recv(1)
+
+
 class Control(BaseHTTPRequestHandler):
     """The bench's hand on the camera."""
 
@@ -284,7 +294,8 @@ class Control(BaseHTTPRequestHandler):
         or have it listen where a V380 does, without being one (/listens),
         or give whole addresses, which Home Assistant can read (/whole).
         A V380 also tells its /v380-questions, /v380-refusals and /v380-moves, or no
-        longer its number (/numberless).
+        longer its number (/numberless), or nothing at all there (/silent), until it
+        does (/speaks).
         """
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
@@ -293,8 +304,13 @@ class Control(BaseHTTPRequestHandler):
         if self.path.startswith("/v380-"):
             told = getattr(self.v380, self.path.removeprefix("/v380-"))
             return _send(self, 200, json.dumps(told), "application/json")
+        if self.path in ("/silent", "/speaks"):
+            self.v380.is_silent = self.path == "/silent"
+            return _send(self, 200, "", "text/plain")
         if self.path == "/listens":
-            Control.v380 = ThreadingHTTPServer(("", V380_PORT), Handler)
+            Control.v380 = socketserver.ThreadingTCPServer(
+                ("", V380_PORT), AnotherProtocol
+            )
             threading.Thread(target=Control.v380.serve_forever, daemon=True).start()
             return _send(self, 200, "", "text/plain")
         if self.path in ("/whole", "/numberless"):

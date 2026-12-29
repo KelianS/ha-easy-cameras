@@ -294,6 +294,18 @@
     "no_arrows_unexpected": {
       "title": "The camera {name} cannot be turned yet",
       "description": "You can see the camera {name}, but {integration}, which turns it, asked for something Easy Cameras does not know.\n\n[Add the camera in {integration}]({add}). The arrows then come by themselves, and this notice goes away."
+    },
+    "no_arrows_no_account": {
+      "title": "The camera {name} cannot be turned yet",
+      "description": "{integration} turns this camera with its username and password. Easy Cameras reads them from Home Assistant's ONVIF integration, with the address of the video, and did not get that address. Easy Cameras tries again the next time Home Assistant starts."
+    },
+    "no_arrows_switched_off": {
+      "title": "The camera {name} cannot be turned: it is switched off in {integration}",
+      "description": "{integration} has the camera {name}, but someone disabled it there. [Open {integration}]({open}) and enable it again. The arrows then come by themselves, and this notice goes away."
+    },
+    "no_arrows_not_started": {
+      "title": "The camera {name} cannot be turned: {integration} could not start",
+      "description": "{integration} has the camera {name}, but could not start with it. [Open {integration}]({open}): it says why. The arrows come by themselves once it works again, and this notice goes away."
     }
   },
   "selector": {

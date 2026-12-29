@@ -5,8 +5,6 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 import struct
 
-ANSWER_SECONDS = 5
-
 
 @dataclass(frozen=True)
 class Protocol:
@@ -31,8 +29,10 @@ async def _async_answers_as_v380(
     """Send a login that carries no account, as V380 Local does: only a V380 answers."""
     log_in, logged_in = 1167, 1168
     writer.write(struct.pack("<i252x", log_in))
-    answer = await reader.readexactly(256)
-    return struct.unpack_from("<i", answer) == (logged_in,)
+    # Its first bytes are enough to know another one, which may say no more.
+    if await reader.readexactly(4) != struct.pack("<i", logged_in):
+        return False
+    return bool(await reader.readexactly(252))
 
 
 PROTOCOLS = {
@@ -53,17 +53,25 @@ PROTOCOLS = {
 }
 
 
-async def async_recognise(host: str) -> str | None:
-    """Return the protocol that a camera which is on proves to speak, if any."""
+async def async_recognise(host: str, seconds: float) -> str | None:
+    """Return the protocol a camera proves to speak, or None when it proves it does not.
+
+    Raise TimeoutError when it leaves a question open: only asking again will tell.
+    """
+    is_silent = False
     for name, protocol in PROTOCOLS.items():
         try:
-            async with asyncio.timeout(ANSWER_SECONDS):
+            async with asyncio.timeout(seconds):
                 line = await asyncio.open_connection(host, protocol.port)
                 try:
                     if await protocol.async_proves(*line):
                         return name
                 finally:
                     line[1].close()
-        except OSError, asyncio.IncompleteReadError:
-            continue
+        except ConnectionError, asyncio.IncompleteReadError:
+            continue  # Nothing listens there, or it hung up on the question.
+        except OSError:
+            is_silent = True
+    if is_silent:
+        raise TimeoutError
     return None

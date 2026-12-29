@@ -1,9 +1,9 @@
 """Find the cameras of the network, recognise them and ask them what they show."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Network, ip_address
 from pathlib import Path
 import re
@@ -25,7 +25,7 @@ from yarl import URL
 from zeep.exceptions import Error as UnreadableAnswer
 
 from . import protocols
-from .const import CONF_CAN_TURN, CONF_STREAMS, LOGGER
+from .const import CONF_CAN_TURN, CONF_PROTOCOL, CONF_STREAMS, LOGGER
 
 # ONVIF has no port of its own: these are the usual ones.
 ONVIF_PORTS = (80, 2020, 8000, 8080, 8899)
@@ -64,13 +64,14 @@ class FoundCamera:
     port: int | None = None
     """Where it speaks ONVIF. None when it only sends video: not supported yet."""
     name: str | None = None
-    protocol: str | None = None
-    """What it proved to speak besides ONVIF."""
+    proven: Mapping[str, str | None] = field(default_factory=dict)
+    """Its protocol besides ONVIF, as it is kept. Nothing when it did not say."""
 
     @property
     def label(self) -> str:
         """What the user reads."""
-        brand = protocols.PROTOCOLS[self.protocol].brand if self.protocol else None
+        speaks = self.proven.get(CONF_PROTOCOL)
+        brand = protocols.PROTOCOLS[speaks].brand if speaks else None
         name = ", ".join(filter(None, (brand, self.name)))
         return f"{name} ({self.host})" if name else self.host
 
@@ -119,7 +120,11 @@ async def async_recognise_typed(hass: HomeAssistant, typed: str) -> FoundCamera 
 
 
 async def _async_with_protocol(camera: FoundCamera) -> FoundCamera:
-    return replace(camera, protocol=await protocols.async_recognise(camera.host))
+    # A search does not wait for a slow one: it is asked again once added.
+    with suppress(TimeoutError):
+        speaks = await protocols.async_recognise(camera.host, CONNECT_SECONDS)
+        return replace(camera, proven={CONF_PROTOCOL: speaks})
+    return camera
 
 
 async def async_describe(

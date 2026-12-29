@@ -29,6 +29,7 @@ from test_specs import (
     add_the_camera,
     add_the_page,
     add_the_v380,
+    address,
     an_older_one_added_it,
     change_frigate,
     choose,
@@ -36,23 +37,27 @@ from test_specs import (
     frigate_is_connected,
     frigate_said_it_sees_nothing,
     frigates_file,
-    give_its_new_address,
     glance,
+    have_v380_local,
     heard_of_the_camera,
+    home_assistant_already_has_it,
     installed,
     is_about_to_switch,
     leave,
     nothing_left_to_ask,
     page,
     readers_of_the_small_picture,
+    refused_only_once,
     remove_it,
     restarts,
+    rewrite,
     switch_off,
     turns_left_one_step,
     uninstall,
     v380_local_already_has_it,
     v380_local_has_it,
     v380_local_is_installed,
+    why_no_arrows,
 )
 
 
@@ -761,10 +766,19 @@ def turned_by(home_assistant: HomeAssistant) -> Any:
 
 def presses_left(home_assistant: HomeAssistant) -> None:
     """Press what the left arrow presses, and make sure the V380 turned."""
-    buttons = wait_for(lambda: turned_by(home_assistant), "The arrows")
+    buttons = wait_for(
+        lambda: isinstance(now := turned_by(home_assistant), dict) and now,
+        "The arrows of V380 Local",
+    )
     assert set(buttons) == {"left", "up", "down", "right"}
     home_assistant.post("services/button/press", {"entity_id": buttons["left"]})
     turns_left_one_step()
+
+
+def kept_by_v380_local() -> list[dict[str, Any]]:
+    """Return what V380 Local keeps of its cameras."""
+    entries = json.loads(STORED.read_text())["data"]["entries"]
+    return [entry["data"] for entry in entries if entry["domain"] == "v380_local"]
 
 
 def questions() -> int:
@@ -772,30 +786,24 @@ def questions() -> int:
     return int(ask_camera("v380", "v380-questions"))
 
 
-def test_account_should_be_tried_once_when_the_v380_refuses_it(
+def test_account_should_not_be_tried_again_when_home_assistant_restarts(
     home_assistant: HomeAssistant,
 ) -> None:
     installed(home_assistant)
     v380_local_is_installed(home_assistant)
-
     add_the_v380(home_assistant, v380_local=True, password="wrong")
+    why_no_arrows(home_assistant, "invalid_auth")
 
-    def why() -> list[dict[str, Any]]:
-        return home_assistant.notices("no_arrows_invalid_auth")
-
-    [notice] = wait_for(why, "The notice")
-    assert notice["translation_placeholders"]["name"] == NAME
     restarts(home_assistant)
+
     # Longer than a try takes.
     time.sleep(5)
-    assert why()
-    assert ask_camera("v380", "v380-refusals") == "1"
-    assert turned_by(home_assistant) is None
-
+    refused_only_once()
+    why_no_arrows(home_assistant, "invalid_auth")
     # As the notice says.
     v380_local_already_has_it(home_assistant)
     presses_left(home_assistant)
-    assert why() == []
+    assert home_assistant.notices("no_arrows_invalid_auth") == []
 
 
 def test_notice_should_say_so_when_v380_local_asks_what_is_not_known(
@@ -806,7 +814,7 @@ def test_notice_should_say_so_when_v380_local_asks_what_is_not_known(
 
     add_the_v380(home_assistant, v380_local=True, how="numberless")
 
-    wait_for(lambda: home_assistant.notices("no_arrows_unexpected"), "The notice")
+    why_no_arrows(home_assistant, "unexpected")
     assert home_assistant.entries("v380_local") == []
     assert home_assistant.ask("config_entries/flow/progress") == []
     assert turned_by(home_assistant) is None
@@ -827,6 +835,44 @@ def test_camera_should_be_asked_once_when_an_older_version_added_it(
     assert questions() == asked
 
 
+def test_v380_should_be_asked_again_when_it_was_too_slow_to_answer(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_is_installed(home_assistant)
+    ask_camera("v380", "silent")
+    add_the_v380(home_assistant, v380_local=True)
+    # Nobody knows what it is: it keeps the arrows ONVIF gives it.
+    assert turned_by(home_assistant).startswith("camera.")
+    # Longer than it is given to answer.
+    time.sleep(6)
+    ask_camera("v380", "speaks")
+
+    # Not before the next start, whatever changes.
+    asked = questions()
+    home_assistant_already_has_it(home_assistant)
+    time.sleep(3)
+    assert questions() == asked
+    restarts(home_assistant)
+
+    v380_local_has_it(home_assistant)
+    assert questions() == asked + 1
+
+
+def test_v380_local_should_keep_its_address_when_it_is_a_name(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_already_has_it(home_assistant, "v380")
+
+    add_the_v380(home_assistant, v380_local=True)
+
+    presses_left(home_assistant)
+    # Home Assistant writes it a moment later.
+    time.sleep(3)
+    assert [kept["host"] for kept in kept_by_v380_local()] == ["v380"]
+
+
 def test_arrows_should_follow_when_the_v380_changes_address(
     home_assistant: HomeAssistant,
 ) -> None:
@@ -834,34 +880,102 @@ def test_arrows_should_follow_when_the_v380_changes_address(
     v380_local_is_installed(home_assistant)
     add_the_v380(home_assistant, v380_local=True)
     v380_local_has_it(home_assistant)
+    here, before = address("v380"), address("mosquitto")
 
-    give_its_new_address(home_assistant, "v380", 8899)
+    rewrite(
+        home_assistant, lambda entries: change_v380_local(entries, "host", here, before)
+    )
 
-    def moved() -> bool:
-        stored = json.loads(STORED.read_text())["data"]["entries"]
-        return "v380" in [
-            entry["data"]["host"] for entry in stored if entry["domain"] == "v380_local"
-        ]
-
-    wait_for(moved, "V380 Local knowing the address")
+    wait_for(
+        lambda: [kept["host"] for kept in kept_by_v380_local()] == [here],
+        "V380 Local knowing the address",
+    )
     presses_left(home_assistant)
+    # It is still the one that Easy Cameras takes back.
     remove_it(home_assistant)
     wait_for(lambda: not home_assistant.entries("v380_local"), "V380 Local without it")
 
 
-def test_v380_should_not_come_back_when_i_took_it_out_of_v380_local(
+def change_v380_local(
+    entries: list[dict[str, Any]], what: str, before: Any, after: Any
+) -> bool:
+    """Change what V380 Local keeps, once it does."""
+    for entry in entries:
+        if entry["domain"] == "v380_local" and entry["data"].get(what) == before:
+            entry["data"][what] = after
+            return True
+    return False
+
+
+def test_notice_should_say_so_when_v380_local_has_the_camera_switched_off(
     home_assistant: HomeAssistant,
 ) -> None:
     installed(home_assistant)
-    v380_local_is_installed(home_assistant)
-    add_the_v380(home_assistant, v380_local=True)
-    v380_local_has_it(home_assistant)
-    wait_for(lambda: turned_by(home_assistant), "The arrows")
+    v380_local_already_has_it(home_assistant)
     [entry] = home_assistant.entries("v380_local")
 
-    home_assistant.remove(entry)
-    restarts(home_assistant)
+    def disable(by: str | None) -> None:
+        home_assistant.ask(
+            "config_entries/disable", entry_id=entry["entry_id"], disabled_by=by
+        )
 
-    time.sleep(5)
-    assert home_assistant.entries("v380_local") == []
+    disable("user")
+    add_the_v380(home_assistant, v380_local=True)
+
+    _, told = why_no_arrows(home_assistant, "switched_off")
+    assert "(/config/integrations/integration/v380_local)" in told
     assert turned_by(home_assistant) is None
+    disable(None)
+    presses_left(home_assistant)
+    assert home_assistant.notices("no_arrows_switched_off") == []
+
+
+def test_notice_should_say_so_when_v380_local_could_not_start(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_already_has_it(home_assistant)
+    add_the_v380(home_assistant, v380_local=True)
+    presses_left(home_assistant)
+    account = kept_by_v380_local()[0]
+
+    def break_it(entries: list[dict[str, Any]]) -> bool:
+        for entry in entries:
+            if entry["domain"] == "v380_local":
+                del entry["data"]["number"]
+                return True
+        return False
+
+    def mend_it(entries: list[dict[str, Any]]) -> bool:
+        for entry in entries:
+            if entry["domain"] == "v380_local":
+                entry["data"] = account
+                return True
+        return False
+
+    rewrite(home_assistant, break_it)
+    why_no_arrows(home_assistant, "not_started")
+    assert turned_by(home_assistant) is None
+
+    rewrite(home_assistant, mend_it)
+    wait_for(lambda: turned_by(home_assistant), "The arrows")
+    assert home_assistant.notices("no_arrows_not_started") == []
+
+
+def test_notice_should_say_so_when_home_assistant_gives_no_account(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    add_the_v380(home_assistant, v380_local=False)
+    why_no_arrows(home_assistant, "missing")
+
+    ask_camera("v380", "shy")
+    have_v380_local(home_assistant)
+
+    why_no_arrows(home_assistant, "no_account")
+    assert ask_camera("v380", "v380-refusals") == "0"
+    ask_camera("v380", "on")
+    ask_camera("v380", "whole")
+    restarts(home_assistant)
+    presses_left(home_assistant)
+    assert home_assistant.notices("no_arrows_no_account") == []

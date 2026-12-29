@@ -14,8 +14,8 @@ CONF_FRIGATE_IS_OURS = "frigate_is_ours"
 # that can stand before the @.
 CONF_STREAMS = "streams"
 CONF_CAN_TURN = "can_turn"
-# What it proved to speak besides ONVIF, None for nothing we know. Missing for a camera
-# that an earlier version added: it is asked once.
+# What it proved to speak besides ONVIF, None for nothing we know. Missing while it did
+# not say: it is asked at each start until it does.
 CONF_PROTOCOL = "protocol"
 # What turns it when ONVIF does not: an entry of the integration made for its protocol.
 CONF_TURNED_BY = "turned_by"

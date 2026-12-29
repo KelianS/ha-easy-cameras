@@ -8,7 +8,6 @@ from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
     ConfigEntry,
     ConfigEntryChange,
-    ConfigEntryState,
     ConfigSubentry,
 )
 from homeassistant.const import Platform
@@ -111,12 +110,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
         # Frigate or a camera came or went: the page is no longer true.
         if other is not entry:
             running.page.async_refresh()
-        if (
-            change is not ConfigEntryChange.REMOVED
-            and other.state is ConfigEntryState.LOADED
-            and other.domain in turning.FOLLOWED
-        ):
-            hass.async_create_task(turning.async_complete(hass, entry))
+        if change is not ConfigEntryChange.REMOVED and other.domain in turning.FOLLOWED:
+            turning.complete(hass, entry)
 
     entry.async_on_unload(
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, other_changed)
@@ -127,7 +122,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     running.page.async_refresh()
     _tell_what_is_missing(hass, entry)
     _take_back(hass, entry)
-    hass.async_create_task(turning.async_complete(hass, entry))
+    turning.complete(hass, entry)
     return True
 
 

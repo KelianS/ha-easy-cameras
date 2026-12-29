@@ -1,6 +1,7 @@
 """Have a camera that ONVIF does not turn well turned by the integration that does."""
 
 import asyncio
+from contextlib import suppress
 from typing import Any
 
 from homeassistant.config_entries import (
@@ -34,11 +35,24 @@ from .protocols import PROTOCOLS, Protocol, async_recognise
 
 # Held while cameras are given: two at once would add one twice.
 GIVING: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_giving")
+# The cameras asked what they speak since Home Assistant started: once each.
+ASKED: HassKey[set[str]] = HassKey(f"{DOMAIN}_asked")
+ANSWER_SECONDS = 5
 
-# Once one of these is loaded, a camera may have what it waited for.
+# When one of these changes, a camera may have what it waited for.
 FOLLOWED = {onvif.ONVIF, *(protocol.integration for protocol in PROTOCOLS.values())}
 
-MISSING, SILENT = "no_arrows_missing", "no_arrows_cannot_connect"
+COULD_NOT_START = {
+    ConfigEntryState.SETUP_ERROR,
+    ConfigEntryState.SETUP_RETRY,
+    ConfigEntryState.MIGRATION_ERROR,
+}
+
+# Why a camera has no arrows, in the names of the notices that say it. After the first
+# ones, it is not given again: some cameras lock after a few refusals.
+FOR_GOOD = {"no_arrows_invalid_auth", "no_arrows_unexpected"}
+# After these, not before the next start.
+FOR_NOW = {"no_arrows_cannot_connect", "no_arrows_no_account"}
 
 
 def arrows(hass: HomeAssistant, camera: ConfigSubentry) -> str | dict[str, str] | None:
@@ -63,23 +77,52 @@ def arrows(hass: HomeAssistant, camera: ConfigSubentry) -> str | dict[str, str] 
     return buttons or None
 
 
-async def async_complete(hass: HomeAssistant, entry: ConfigEntry) -> None:
+@callback
+def complete(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Recognise the cameras that never were, and have each turned by what does it."""
+    asked = hass.data.setdefault(ASKED, set())
+    for camera, host in _that_are_on(hass, entry):
+        if CONF_PROTOCOL not in camera.data and camera.subentry_id not in asked:
+            asked.add(camera.subentry_id)
+            hass.async_create_background_task(
+                _async_ask(hass, entry, camera, host), f"{DOMAIN} asks {camera.title}"
+            )
+    hass.async_create_task(_async_give_all(hass, entry))
+
+
+def _that_are_on(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> list[tuple[ConfigSubentry, str]]:
+    """Return the cameras that Home Assistant reads now, and where they are."""
+    # The others come later: `complete` is called again when they do.
+    return [
+        (camera, own.data[CONF_HOST])
+        for camera in entry.subentries.values()
+        if (own := hass.config_entries.async_get_entry(camera.data[CONF_ONVIF]))
+        and own.state is ConfigEntryState.LOADED
+    ]
+
+
+async def _async_ask(
+    hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry, host: str
+) -> None:
+    """Keep what a camera proves to speak. Easy Cameras then loads anew, and goes on."""
+    with suppress(TimeoutError):
+        speaks = await async_recognise(host, ANSWER_SECONDS)
+        _keep(hass, entry, camera, {CONF_PROTOCOL: speaks})
+
+
+async def _async_give_all(hass: HomeAssistant, entry: ConfigEntry) -> None:
     async with hass.data.setdefault(GIVING, asyncio.Lock()):
-        for camera in list(entry.subentries.values()):
-            own = hass.config_entries.async_get_entry(camera.data[CONF_ONVIF])
-            # Off, or Home Assistant is starting: we are called again once it is there.
-            if own is None or own.state is not ConfigEntryState.LOADED:
-                continue
-            host = own.data[CONF_HOST]
-            if CONF_PROTOCOL not in camera.data:
-                speaks = await async_recognise(host)
-                _keep(hass, entry, camera, {CONF_PROTOCOL: speaks})
+        for camera, host in _that_are_on(hass, entry):
             speaks = camera.data.get(CONF_PROTOCOL)
-            if speaks and camera.data.get(CONF_CAN_TURN) is not False:
-                reason = await _async_give(hass, entry, camera, PROTOCOLS[speaks], host)
-                if reason and camera.subentry_id in entry.subentries:
-                    _tell(hass, camera, PROTOCOLS[speaks], reason)
+            if not speaks or camera.data.get(CONF_CAN_TURN) is False:
+                continue
+            why = await _async_give(hass, entry, camera, PROTOCOLS[speaks], host)
+            if why and camera.subentry_id in entry.subentries:
+                _tell(hass, camera, PROTOCOLS[speaks], why)
+            else:
+                ir.async_delete_issue(hass, DOMAIN, _notice(camera))
 
 
 async def _async_give(
@@ -93,17 +136,18 @@ async def _async_give(
     try:
         await async_get_integration(hass, protocol.integration)
     except IntegrationNotFound:
-        return MISSING
+        return "no_arrows_missing"
+    has_it = await _async_at(hass, protocol, host)
+    # Only now: the user may have taken it out meanwhile.
     given = _entry(hass, camera)
-    has_it = _at(hass, protocol, host)
+    if not has_it and given and not camera.data[CONF_TURNED_BY_IS_OURS]:
+        has_it = given  # Where it says the camera is, is the user's own business.
     if not has_it:
-        if given and not camera.data[CONF_TURNED_BY_IS_OURS]:
-            return None  # Under another address: the user's own.
         if not given and CONF_TURNED_BY in camera.data:
             return None  # The user took it out.
         told = ir.async_get(hass).async_get_issue(DOMAIN, _notice(camera))
-        if told and told.active and told.translation_key != MISSING:
-            return None  # Some cameras lock after a few refusals: tried once.
+        if told and told.active and told.translation_key in FOR_GOOD | FOR_NOW:
+            return told.translation_key
         try:
             made = await _async_add(hass, protocol, camera, host)
         except CannotAdd as err:
@@ -115,14 +159,17 @@ async def _async_give(
             kept = {CONF_TURNED_BY: made.entry_id, CONF_TURNED_BY_IS_OURS: True}
             if not _keep(hass, entry, camera, kept):
                 await cameras.async_remove_entry(hass, made.entry_id)
-            has_it = given = made
-        else:
-            # It knew the camera under another address, and now has this one.
-            has_it = _at(hass, protocol, host)
-    if has_it and has_it is not given:
+            return None
+        # It had the camera under another address, and now has this one.
+        if (has_it := await _async_at(hass, protocol, host)) is None:
+            return "no_arrows_unexpected"
+    if has_it is not given:
         kept = {CONF_TURNED_BY: has_it.entry_id, CONF_TURNED_BY_IS_OURS: False}
         _keep(hass, entry, camera, kept)
-    ir.async_delete_issue(hass, DOMAIN, _notice(camera))
+    if has_it.disabled_by:
+        return "no_arrows_switched_off"
+    if has_it.state in COULD_NOT_START:
+        return "no_arrows_not_started"
     return None
 
 
@@ -130,7 +177,10 @@ async def _async_add(
     hass: HomeAssistant, protocol: Protocol, camera: ConfigSubentry, host: str
 ) -> ConfigEntry | None:
     """Fill in the integration's dialog. Return nothing if it had the camera."""
-    username, password = await onvif.async_account(hass, camera.data[CONF_ONVIF])
+    try:
+        username, password = await onvif.async_account(hass, camera.data[CONF_ONVIF])
+    except CannotAdd as err:
+        raise CannotAdd("no_account") from err
     screen = await async_fill_in(
         hass,
         protocol.integration,
@@ -156,12 +206,37 @@ def _entry(hass: HomeAssistant, camera: ConfigSubentry) -> ConfigEntry | None:
     return hass.config_entries.async_get_entry(camera.data.get(CONF_TURNED_BY, ""))
 
 
-def _at(hass: HomeAssistant, protocol: Protocol, host: str) -> ConfigEntry | None:
+async def _async_at(
+    hass: HomeAssistant, protocol: Protocol, host: str
+) -> ConfigEntry | None:
     """Return what turns the camera at an address, whoever added it."""
-    for entry in hass.config_entries.async_entries(protocol.integration):
-        if entry.data.get(CONF_HOST) == host:
-            return entry
-    return None
+    entries = hass.config_entries.async_entries
+    here = await _async_addresses(hass, host)
+    same = {
+        written
+        for written in {
+            entry.data.get(CONF_HOST, "") for entry in entries(protocol.integration)
+        }
+        if here & await _async_addresses(hass, written)
+    }
+    # One may have left while the addresses were looked for.
+    return next(
+        (
+            entry
+            for entry in entries(protocol.integration)
+            if entry.data.get(CONF_HOST, "") in same
+        ),
+        None,
+    )
+
+
+async def _async_addresses(hass: HomeAssistant, host: str) -> set[str]:
+    """Return the addresses of a camera, however the user wrote where it is."""
+    try:
+        found = await hass.loop.getaddrinfo(host, None)
+    except OSError, UnicodeError:
+        return {host}
+    return {where[0] for *_, where in found}
 
 
 def _keep(
@@ -195,8 +270,8 @@ def _tell(
         DOMAIN,
         _notice(camera),
         is_fixable=False,
-        # What the next start tries again is told again then.
-        is_persistent=why not in (MISSING, SILENT),
+        # The next start looks again at the others.
+        is_persistent=why in FOR_GOOD,
         severity=ir.IssueSeverity.WARNING,
         translation_key=why,
         translation_placeholders={
@@ -206,6 +281,7 @@ def _tell(
             "marketplace": "https://my.home-assistant.io/redirect/hacs_repository/"
             f"?owner={owner}&repository={repository}&category=integration",
             "by_hand": f"https://github.com/{protocol.repository}#install",
+            "open": f"/config/integrations/integration/{protocol.integration}",
             "add": f"/config/integrations/dashboard/add?domain={protocol.integration}",
         },
     )
