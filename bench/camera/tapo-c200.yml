@@ -1,5 +1,6 @@
-# The camera's picture: a moving test pattern, in the format the recorded Tapo C200 announces,
-# large then light. A car waits outside: onvif_server.py drives it in, through port 5555.
+# The camera's picture: a test pattern, in the format the recorded Tapo C200 announces, large
+# then light. Little moves in it: where too much does, Frigate looks for nothing.
+# A car waits outside: onvif_server.py drives it in, through port 5555.
 rtspAddress: :554
 rtspTransports: [tcp]
 rtmp: no
@@ -21,11 +22,12 @@ paths:
   stream1:
     runOnInit: >-
       ffmpeg -loglevel warning -re
-      -f lavfi -i testsrc2=size=1280x720:rate=15
+      -f lavfi -i smptebars=size=1280x720:rate=15
+      -f lavfi -i color=white:size=40x40:rate=15
       -f lavfi -i sine=frequency=440:sample_rate=8000
       -i /camera/car.png
-      -filter_complex [0][2]overlay@car=x=W:y=H-1.5*h,zmq,split[large][copy];[copy]scale=640:360[light]
-      -map [large] -map 1
+      -filter_complex [0][1]overlay=x=100*t-W*floor(100*t/W):y=40[still];[still][3]overlay@car=x=W:y=H-1.5*h,zmq,split[large][copy];[copy]scale=640:360[light]
+      -map [large] -map 2
       -c:v libx264 -profile:v main -preset ultrafast -tune zerolatency -pix_fmt yuv420p -g 25
       -c:a pcm_alaw
       -f rtsp -rtsp_transport tcp rtsp://127.0.0.1:554/stream1
