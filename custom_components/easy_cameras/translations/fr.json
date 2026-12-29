@@ -251,7 +251,7 @@
         "step": {
           "confirm": {
             "title": "Redémarrer Frigate ?",
-            "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les vidéos de ce qu'il voit qu'après son redémarrage.\n\nValidez pour le redémarrer maintenant. Toutes les caméras de Frigate sont coupées quelques secondes, jusqu'à une minute sur un ordinateur lent.\n\nSi vous avez installé Frigate depuis les Applications de Home Assistant, activez-y d'abord **Chien de garde** : sans lui, Frigate s'arrête et ne repart pas."
+            "description": "Frigate enregistre maintenant la caméra {name}. Il ne gardera les photos et les vidéos de ce qu'il voit qu'après son redémarrage.\n\nValidez pour le redémarrer maintenant. Toutes les caméras de Frigate sont coupées quelques secondes, jusqu'à une minute sur un ordinateur lent.\n\nFrigate s'arrête, et c'est son installation qui le relance. Vérifiez-la d'abord, sinon il reste arrêté jusqu'à ce que vous le démarriez :\n\n- Avec Docker : `restart: unless-stopped` est dans son fichier, comme le conseille Frigate.\n- Depuis les Applications de Home Assistant : **Chien de garde** y est activé."
           }
         },
         "progress": {

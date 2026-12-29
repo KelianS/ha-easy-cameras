@@ -251,7 +251,7 @@
         "step": {
           "confirm": {
             "title": "Restart Frigate?",
-            "description": "Frigate now records the camera {name}. It will keep photos and videos of what it sees only after it restarts.\n\nSubmit to restart it now. All the cameras Frigate has are cut for a few seconds, up to a minute on a slow computer.\n\nIf you installed Frigate from the Apps of Home Assistant, first switch on **Watchdog** there: without it, Frigate stops and does not start again."
+            "description": "Frigate now records the camera {name}. It will keep photos and videos of what it sees only after it restarts.\n\nSubmit to restart it now. All the cameras Frigate has are cut for a few seconds, up to a minute on a slow computer.\n\nFrigate stops, and its installation starts it again. Check that first, or it stays off until you start it:\n\n- With Docker: `restart: unless-stopped` is in its file, as Frigate advises.\n- From the Apps of Home Assistant: **Watchdog** is on there."
           }
         },
         "progress": {
