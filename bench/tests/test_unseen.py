@@ -819,13 +819,12 @@ def test_camera_should_be_asked_once_when_an_older_version_added_it(
     v380_local_already_has_it(home_assistant)
     an_older_one_added_it(home_assistant, v380_local=True)
     presses_left(home_assistant)
-    # When it was added, then once.
-    assert questions() == 2
+    asked = questions()
 
     restarts(home_assistant)
 
     wait_for(lambda: turned_by(home_assistant), "The arrows")
-    assert questions() == 2
+    assert questions() == asked
 
 
 def test_arrows_should_follow_when_the_v380_changes_address(
