@@ -156,11 +156,11 @@
         "step": {
           "confirm": {
             "title": "Demander maintenant ?",
-            "description": "Easy Cameras ne sait pas encore si cette caméra peut tourner, ni où est sa vidéo légère pour Frigate : {names}. Vérifiez qu'elle est allumée, puis validez : Easy Cameras lui demande une seule fois."
+            "description": "{names} : Easy Cameras veut savoir s'il faut afficher des flèches pour tourner, et quelle vidéo donner à Frigate. Vérifiez que tout est allumé, puis validez."
           }
         },
         "abort": {
-          "no_answer": "Pas de réponse de {names}. L'image marche toujours. Vous pourrez réessayer quand vous voulez."
+          "no_answer": "{names} : pas de réponse. L'image marche toujours. Vous pourrez réessayer quand vous voulez."
         }
       }
     },

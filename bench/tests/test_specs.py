@@ -646,7 +646,7 @@ def told_that_it_still_does_not_answer(
     place = f"ask_cameras.fix_flow.abort.{dialog.screen['reason']}"
     told = home_assistant.texts("issues")[place]
     assert told.format(**dialog.screen["description_placeholders"]).startswith(
-        f"No answer from {NAME}."
+        f"{NAME}: no answer."
     )
     assert home_assistant.notices("ask_cameras") != []
 

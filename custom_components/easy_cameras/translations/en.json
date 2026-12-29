@@ -156,11 +156,11 @@
         "step": {
           "confirm": {
             "title": "Ask now?",
-            "description": "Easy Cameras does not know yet whether this camera can turn, nor where its light video for Frigate is: {names}. Make sure it is on, then submit: Easy Cameras asks it once."
+            "description": "{names}: Easy Cameras wants to know whether to show arrows to turn, and which video to give Frigate. Check that everything is switched on, then submit."
           }
         },
         "abort": {
-          "no_answer": "No answer from {names}. The picture still works. You can try again when you like."
+          "no_answer": "{names}: no answer. The picture still works. You can try again when you like."
         }
       }
     },
