@@ -3,7 +3,7 @@
 **Add a camera to Home Assistant without knowing its brand, its protocol or its address.**
 
 > [!NOTE]
-> Early version: it adds ONVIF cameras. The rest of this page is what is being built.
+> Early version: it adds ONVIF cameras. What is still being built is marked so.
 
 ## The problem
 
@@ -38,6 +38,10 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
 
+With Frigate, Easy Cameras signs in with the account you give it if Frigate asks for one, has
+Frigate's integration start again after a camera is added or removed, and hides Home Assistant's own
+picture of a camera that Frigate shows, so that you see it once.
+
 ## Roadmap
 
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
@@ -49,9 +53,8 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 ## Install
 
-From the Marketplace (HACS):
-[open this repository in it](https://my.home-assistant.io/redirect/hacs_repository/?owner=KelianS&repository=ha-easy-cameras&category=integration),
-then download.
+Search **Easy Cameras** in the Marketplace (HACS), then download. Until it is listed there,
+[open this repository in it](https://my.home-assistant.io/redirect/hacs_repository/?owner=KelianS&repository=ha-easy-cameras&category=integration).
 
 Or from the folder of your Home Assistant configuration:
 
@@ -84,8 +87,8 @@ docker compose -f bench/compose.yml up --build --exit-code-from tests
 
 ## Privacy
 
-Easy Cameras will talk to your cameras over your own network. It will send no image, password or
-usage data anywhere.
+Easy Cameras talks to your cameras over your own network. It gives a camera's address and password to
+your own Frigate, if you use one, and sends no image, password or usage data anywhere else.
 
 ## Where it comes from
 
