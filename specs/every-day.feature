@@ -6,7 +6,7 @@ Feature: Every day, from the Cameras page
 
   Scenario: At a glance
     When I add the camera "Front door"
-    Then the Cameras page shows "Front door" with its live picture, and nothing to press but the camera
+    Then the Cameras page shows "Front door" with its live picture, and a camera has nothing to press but itself
 
   Scenario: Open a camera
     When I add the camera "Front door"

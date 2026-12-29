@@ -1,23 +1,27 @@
 """One camera's view, as a finger and an eye meet it: in a real browser."""
 
 from collections.abc import Callable
+from functools import cache
 from itertools import chain, repeat
 import json
 import re
 import time
 from typing import Any
+from urllib.parse import unquote
 
 from conftest import (
     DASHBOARD,
+    FRIGATE,
     HOME_ASSISTANT,
     HomeAssistant,
     ask_camera,
     ask_frigate,
     wait_for,
 )
-from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import CDPSession, Locator, Page, expect
 import pytest
 from pytest_bdd import parsers, then, when
+import requests
 
 NAME = "Front door"
 CARD = "easy-cameras-camera"
@@ -29,6 +33,8 @@ OPENS = 30_000
 # Longer than a step, its stop included.
 STEP_SECONDS = 1.5
 CLOSER = 1.5
+# Under what the card takes for two presses.
+TWICE_SECONDS = 0.3
 
 # Two players race for the live picture, and one replaces the other: any of them will do.
 PLAYING = """videos => videos.filter(
@@ -71,6 +77,52 @@ def live_plays(card: Locator) -> None:
     """Make sure the picture is Home Assistant's live one, and moves."""
     expect(card.locator(".stage hui-picture-entity-card")).to_be_visible(timeout=OPENS)
     plays(card.locator(".stage video"), "The live picture")
+
+
+# Fingers
+
+
+def box(what: Locator) -> tuple[float, float, float, float]:
+    """Return where something is on the screen, and how large."""
+    found = what.last.bounding_box()
+    return found["x"], found["y"], found["width"], found["height"]
+
+
+@cache
+def screen(phone: Page) -> CDPSession:
+    """Return what feels the fingers: Playwright's own finger only taps."""
+    return phone.context.new_cdp_session(phone)
+
+
+def touch(phone: Page, kind: str, *places: tuple[float, float]) -> None:
+    """Put fingers on the screen, move them, or lift them."""
+    points = [{"x": x, "y": y, "id": at} for at, (x, y) in enumerate(places)]
+    screen(phone).send(
+        "Input.dispatchTouchEvent", {"type": kind, "touchPoints": points}
+    )
+
+
+def fingers(phone: Page, *paths: tuple[tuple[float, float], ...]) -> None:
+    """Put fingers on the screen, move each along its path, and lift them."""
+    kinds = chain(["touchStart"], repeat("touchMove"))
+    for kind, places in zip(kinds, zip(*paths, strict=True), strict=False):
+        touch(phone, kind, *places)
+    touch(phone, "touchEnd")
+
+
+def slide(*towards: tuple[float, float]) -> tuple[tuple[float, float], ...]:
+    """Return the path of a finger from a place to another."""
+    (x, y), (to_x, to_y) = towards
+    return tuple(
+        (x + (to_x - x) * part / 10, y + (to_y - y) * part / 10) for part in range(11)
+    )
+
+
+def hold(phone: Page, button: Locator) -> None:
+    """Put a finger on a button, and leave it there."""
+    button.tap(trial=True, timeout=OPENS)
+    left, top, width, height = box(button)
+    touch(phone, "touchStart", (left + width / 2, top + height / 2))
 
 
 # Turn
@@ -123,10 +175,7 @@ def turns_left_and_stops() -> None:
 
 @when("I hold the left arrow in its view")
 def hold_the_left_arrow(phone: Page) -> None:
-    arrow = open_view(phone).get_by_role("button", name="Turn left")
-    # Playwright's finger only taps: the mouse holds.
-    arrow.hover(timeout=OPENS)
-    phone.mouse.down()
+    hold(phone, open_view(phone).get_by_role("button", name="Turn left"))
 
 
 @then("the camera turns step after step")
@@ -135,20 +184,26 @@ def turns_step_after_step() -> None:
     turned_left(soon(lambda: len(asked := moves()) >= three_steps and asked, "Steps"))
 
 
-@when("I let go")
-def let_go(phone: Page) -> None:
-    phone.mouse.up()
+@when("I let go", target_fixture="begun")
+def let_go(phone: Page) -> list[list[Any]]:
+    for _ in range(5):
+        begun = soon(lambda: (asked := moves())[-1] != ["Stop"] and asked, "A step")
+        touch(phone, "touchEnd")
+        if moves() == begun:
+            return begun
+        # Too slow to know which step it was: again.
+        hold_the_left_arrow(phone)
+    pytest.fail("The finger never left during a step")
 
 
 @then("it stops")
-def it_stops() -> None:
-    # The step under way goes to its end.
+def it_stops(begun: list[list[Any]]) -> None:
+    # The step under way goes to its end, and no other begins.
+    ended = [*begun, ["Stop"]]
+    soon(lambda: len(moves()) >= len(ended), "The end of the step")
     time.sleep(STEP_SECONDS)
-    stopped = moves()
-    turned_left(stopped)
-    assert stopped[-1] == ["Stop"]
-    time.sleep(STEP_SECONDS)
-    assert moves() == stopped
+    assert moves() == ended
+    turned_left(ended)
 
 
 @then("it has no arrows in its view")
@@ -159,34 +214,6 @@ def has_no_arrows(phone: Page) -> None:
 
 
 # Look closer
-
-
-def box(what: Locator) -> tuple[float, float, float, float]:
-    """Return where something is on the screen, and how large."""
-    found = what.last.bounding_box()
-    return found["x"], found["y"], found["width"], found["height"]
-
-
-def fingers(phone: Page, *paths: tuple[tuple[float, float], ...]) -> None:
-    """Put fingers on the screen, move each along its path, and lift them."""
-    screen = phone.context.new_cdp_session(phone)
-
-    def touch(kind: str, places: tuple[tuple[float, float], ...] = ()) -> None:
-        points = [{"x": x, "y": y, "id": at} for at, (x, y) in enumerate(places)]
-        screen.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
-
-    kinds = chain(["touchStart"], repeat("touchMove"))
-    for kind, places in zip(kinds, zip(*paths, strict=True), strict=False):
-        touch(kind, places)
-    touch("touchEnd")
-
-
-def slide(*towards: tuple[float, float]) -> tuple[tuple[float, float], ...]:
-    """Return the path of a finger from a place to another."""
-    (x, y), (to_x, to_y) = towards
-    return tuple(
-        (x + (to_x - x) * part / 10, y + (to_y - y) * part / 10) for part in range(11)
-    )
 
 
 @when("I zoom into its live picture")
@@ -219,10 +246,18 @@ def see_a_part_larger(phone: Page) -> None:
 @when("I press twice")
 def press_twice(phone: Page) -> None:
     left, top, width, height = box(phone.locator(f"{CARD} .stage"))
-    for _ in range(2):
-        fingers(phone, [(left + width / 2, top + height / 2)])
+    middle = [(left + width / 2, top + height / 2)]
+    for _ in range(5):
+        began = time.monotonic()
+        fingers(phone, middle)
         # Closer than that, a browser hears one press only.
-        phone.wait_for_timeout(100)
+        time.sleep(0.1)
+        fingers(phone, middle)
+        if time.monotonic() - began < TWICE_SECONDS:
+            return
+        # Too slow: these were two times one press.
+        time.sleep(1)
+    pytest.fail("Never two presses at once")
 
 
 @then("I see the whole picture again")
@@ -250,8 +285,10 @@ def open_its_detections(phone: Page) -> Locator:
 
 @then("I am told what Frigate would add")
 def told_what_frigate_would_add(phone: Page) -> None:
-    told = phone.locator(CARD).get_by_role("tabpanel").inner_text()
-    assert told.startswith("This camera is not recorded. With Frigate, which is free,")
+    assert phone.locator(CARD).get_by_role("tabpanel").inner_text() == (
+        "This camera is not recorded. With Frigate, which is free, you would watch "
+        "here what it saw. The Cameras page says how to install it."
+    )
 
 
 def last_seen(card: Locator) -> Locator:
@@ -269,6 +306,8 @@ def view_shows_that_person(phone: Page) -> None:
     card.get_by_role("link", name="All its videos").tap()
     video = phone.locator("ha-media-player-browse .title", has_text="Person")
     expect(video).to_be_visible(timeout=OPENS)
+    # This camera's, not every camera's.
+    assert unquote(phone.url).split("/")[-3] == "front_door"
 
 
 @then("its view lists that car, and its video one press away")
@@ -288,6 +327,11 @@ def shows_the_last_person(card: Locator) -> None:
             "en", { hour: "numeric", minute: "2-digit" })""",
         seen["start_time"] * 1000,
     )
+    photo = line.locator("img").evaluate(
+        "async it => [...new Uint8Array(await (await fetch(it.src)).arrayBuffer())]"
+    )
+    kept = f"{FRIGATE}/api/events/{seen['id']}/thumbnail.jpg"
+    assert bytes(photo) == requests.get(kept, timeout=30).content
     assert line.locator("b").inner_text() == "Person"
     assert line.locator("small").inner_text().startswith(clock)
     assert card.locator("h3").first.inner_text().lower() in ("today", "yesterday")
@@ -330,6 +374,15 @@ def live_plays_again(phone: Page) -> None:
 
 
 # Record
+
+
+def pressable(phone: Page) -> list[str]:
+    """Return all that the view lets one press now, its tabs apart."""
+    return [
+        one.get_attribute("aria-label") or one.inner_text()
+        for role in ("button", "link", "switch")
+        for one in phone.locator("hui-view").get_by_role(role).all()
+    ]
 
 
 def recording(home_assistant: HomeAssistant) -> dict[str, Any]:

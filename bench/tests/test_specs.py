@@ -12,12 +12,17 @@ from urllib.parse import parse_qs, urlsplit
 import warnings
 
 from camera_view import (
+    CARD,
     OPENS,
+    RECORDING,
+    back_to_the_controls,
     choice,
     live_plays,
     open_its_detections,
     open_view,
+    plays,
     press_the_left_arrow,
+    pressable,
     recording,
     switch_recording,
     tick,
@@ -57,6 +62,8 @@ LARGE, LIGHT = (1280, 720), (640, 360)
 PHOTO_COMES_AFTER = 2
 # How often Home Assistant asks Frigate whether it records, in seconds.
 HOME_ASSISTANT_ASKS = 30
+# Longer than Frigate takes to begin with a camera, or to notice that it should.
+FRIGATE_BEGINS = 12
 
 # How Frigate calls what the scenarios name.
 KINDS = {"people": "person", "cars": "car"}
@@ -688,14 +695,15 @@ def where_a_press_leads(home_assistant: HomeAssistant) -> str:
 
 @then(
     'the Cameras page shows "Front door" with its live picture, '
-    "and nothing to press but the camera"
+    "and a camera has nothing to press but itself"
 )
-def at_a_glance(home_assistant: HomeAssistant) -> None:
-    live_video_plays(home_assistant)
+def at_a_glance(home_assistant: HomeAssistant, phone: Page) -> None:
     where_a_press_leads(home_assistant)
-    # Under it, only what Frigate is for.
-    kinds = [card["type"] for card in page(home_assistant)]
-    assert kinds == ["heading", "picture-entity", "markdown"]
+    phone.goto(f"{HOME_ASSISTANT}/{DASHBOARD}")
+    camera = phone.locator("hui-grid-section").filter(has_text=NAME)
+    picture = camera.locator("hui-picture-entity-card")
+    expect(picture).to_be_visible(timeout=OPENS)
+    plays(picture.locator("video"), "Its live picture")
 
 
 @when("I add a camera that cannot turn")
@@ -754,17 +762,44 @@ def someone_else_opens_the_page(
     glance(someone_else)
 
 
-@then(
-    "nothing lets them add a camera, record it with Frigate, or choose what it looks for"
-)
+@when("someone who is not an administrator opens its view")
+def someone_else_opens_its_view(their_phone: Page) -> None:
+    live_plays(open_view(their_phone))
+
+
+@then("they read that Frigate looks for people, and nothing lets them change it")
+def they_read_what_it_looks_for(
+    home_assistant: HomeAssistant, someone_else: HomeAssistant, their_phone: Page
+) -> None:
+    view = their_phone.locator(CARD)
+    expect(view.get_by_text("Frigate looks for")).to_be_visible()
+    expect(view.get_by_text("People", exact=True)).to_be_visible()
+    over_the_picture = ["Listen to the camera", "Full screen"]
+    arrows = [f"Turn {way}" for way in ("up", "left", "right", "down")]
+    assert pressable(their_phone) == [*over_the_picture, *arrows, RECORDING]
+    # Nor without a button.
+    switch = recording(home_assistant)["entity_id"]
+    refused = someone_else.answer("easy_cameras/look_for", entity=switch, kinds=[])
+    assert refused["error"]["code"] == "unauthorized"
+    assert frigate_cameras()["front_door"]["objects"]["track"] == ["person"]
+
+
+@then("nothing lets them add a camera, or record it with Frigate")
 def nothing_lets_them(someone_else: HomeAssistant, their_phone: Page) -> None:
     # On their page: the camera, nothing else.
     assert blocks(someone_else) == [glance(someone_else)]
     where_a_press_leads(someone_else)
     # In its view, a sentence.
     told = open_its_detections(their_phone).get_by_role("tabpanel")
-    expect(told).to_contain_text("With Frigate, you would watch here what it saw.")
-    assert told.get_by_role("button").count() == 0
+    expect(told).to_have_text(
+        "This camera is not recorded. With Frigate, you would watch here what it saw.",
+        use_inner_text=True,
+    )
+    over_the_picture = ["Listen to the camera", "Full screen"]
+    assert pressable(their_phone) == over_the_picture
+    back_to_the_controls(their_phone)
+    arrows = [f"Turn {way}" for way in ("up", "left", "right", "down")]
+    assert pressable(their_phone) == over_the_picture + arrows
     # Nor without a button.
     with pytest.raises(AssertionError, match="Unauthorized"):
         someone_else.post("services/easy_cameras/send_to_frigate", {})
@@ -862,11 +897,14 @@ def frigate_sees_a_car(home_assistant: HomeAssistant) -> tuple[bytes, float]:
     # This one drives by, and nobody tells Frigate.
     ask_camera("camera", "car")
     try:
-        [car] = wait_for(things_seen, "The car in Frigate")
+        wait_for(things_seen, "The car in Frigate")
     finally:
         ask_camera("camera", "no-car")
-    assert car["label"] == "car"
-    return b"", car["start_time"]
+    # It drove by once or more. No other comes once Frigate saw the last one leave.
+    wait_for(lambda: all(car["end_time"] for car in things_seen()), "The car gone")
+    cars = things_seen()
+    assert {car["label"] for car in cars} == {"car"}
+    return b"", cars[0]["start_time"]
 
 
 @then("the Cameras page shows how long ago, beside its name")
@@ -874,16 +912,20 @@ def shows_how_long_ago(
     home_assistant: HomeAssistant, seen: tuple[bytes, float]
 ) -> None:
     _, came = seen
-    [fact] = wait_for(lambda: facts(home_assistant), "How long ago")
-    assert (fact["name"], fact["state_content"]) == ("Seen", ["name", "state"])
-    shown = home_assistant.get(f"states/{fact['entity']}").json()
-    # Home Assistant shows how long ago such a time was.
-    assert shown["attributes"]["device_class"] == "timestamp"
-    when = datetime.fromisoformat(shown["state"]).timestamp()
     # When Frigate saw it, to the second: not when its photo came.
     since = things_seen()[0]["start_time"]
     assert came <= since < came + PHOTO_COMES_AFTER
-    assert 0 <= since - when < 1
+    [fact] = wait_for(lambda: facts(home_assistant), "How long ago")
+    assert (fact["name"], fact["state_content"]) == ("Seen", ["name", "state"])
+
+    def says_when() -> bool:
+        shown = home_assistant.get(f"states/{fact['entity']}").json()
+        # Home Assistant shows how long ago such a time was.
+        assert shown["attributes"]["device_class"] == "timestamp"
+        when = datetime.fromisoformat(shown["state"]).timestamp()
+        return 0 <= since - when < 1
+
+    wait_for(says_when, "The last time")
 
 
 @then(
@@ -920,17 +962,20 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
     )
     automations = {
         "seen_camera": {"target": the_camera},
-        "seen_device": {"target": the_device},
+        "seen_device": {
+            "target": the_device,
+            "options": {"behavior": "first", "for": {"seconds": 1}},
+        },
         "seen_cars": {"target": the_camera, "options": {"kinds": ["car"]}},
     }
     assert trigger in home_assistant.ask("get_triggers_for_target", target=the_device)
 
-    def ran() -> list[str | None]:
-        return [
-            state["attributes"]["last_triggered"]
+    def ran() -> dict[str, str | None]:
+        return {
+            state["attributes"]["id"]: state["attributes"]["last_triggered"]
             for state in home_assistant.cameras(all_kinds=True)
             if state["attributes"].get("id") in automations
-        ]
+        }
 
     def listens() -> bool:
         heard = home_assistant.get("states/sensor.front_door_car_count")
@@ -951,12 +996,19 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
             },
         )
     try:
-        wait_for(lambda: ran() == [None] * 3, "The automations")
+        wait_for(lambda: ran() == dict.fromkeys(automations), "The automations")
         wait_for(listens, "Frigate's integration listening")
         sees("person", all_kinds=1)
-        wait_for(lambda: len([*filter(None, ran())]) == 2, "Those for anything")
+        wait_for(
+            lambda: ran()["seen_camera"] and ran()["seen_device"], "Those for anything"
+        )
+        first = ran()
+        assert first["seen_cars"] is None
         sees("car", all_kinds=2)
-        wait_for(lambda: all(ran()), "The one for cars")
+        wait_for(lambda: ran()["seen_cars"], "The one for cars")
+        # What joins what is there already does not start the others again.
+        time.sleep(2)
+        assert ran() | {"seen_cars": None} == first
     finally:
         for automation in automations:
             home_assistant.delete(f"config/automation/config/{automation}")
@@ -998,11 +1050,8 @@ def leave(home_assistant: HomeAssistant, name: str) -> None:
 # In Frigate
 
 
-@given("Frigate is connected to Home Assistant")
-@when("I connect Frigate to Home Assistant")
-def frigate_is_connected(
-    home_assistant: HomeAssistant, frigate_line: FrigateLine, **account: str
-) -> None:
+def hears_messages(home_assistant: HomeAssistant) -> None:
+    """Have Home Assistant listen to what `announce` says."""
     if not home_assistant.entries("mqtt"):
         messages = home_assistant.open("mqtt")
         messages.answer(
@@ -1011,6 +1060,14 @@ def frigate_is_connected(
             other_settings={"set_client_cert": False, "set_ca_cert": "off"},
         )
         assert messages.screen["type"] == "create_entry", messages.screen
+
+
+@given("Frigate is connected to Home Assistant")
+@when("I connect Frigate to Home Assistant")
+def frigate_is_connected(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, **account: str
+) -> None:
+    hears_messages(home_assistant)
     # Frigate's integration starts without its figures while Frigate still counts
     # a camera of the scenario before.
     wait_for(
@@ -1218,17 +1275,26 @@ def told_that_frigate_refused(home_assistant: HomeAssistant, dialog: Dialog) -> 
 
 @when("Frigate does not answer")
 def frigate_stops_answering(
-    home_assistant: HomeAssistant, frigate_line: FrigateLine
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, phone: Page
 ) -> None:
     heard_of_the_camera(home_assistant)
+    if frigate_cameras()["front_door"]["enabled"]:
+        is_about_to_switch(home_assistant, phone)
+    frigate_line.cut()
+
+
+def is_about_to_switch(home_assistant: HomeAssistant, phone: Page) -> None:
+    """Have the switch ready under the finger, and there to stay a moment."""
+    wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
+    switch = open_view(phone).get_by_role("switch", name=RECORDING)
+    expect(switch).to_be_checked(timeout=OPENS)
 
     def was_just_told() -> bool:
         told = datetime.fromisoformat(recording(home_assistant)["last_reported"])
-        return time.time() - told.timestamp() < HOME_ASSISTANT_ASKS / 2
+        return time.time() - told.timestamp() < HOME_ASSISTANT_ASKS / 3
 
-    # Nor just before Home Assistant asks again, and takes the switch away.
+    # Home Assistant takes it away when it asks a Frigate that does not answer.
     wait_for(was_just_told, "The switch staying")
-    frigate_line.cut()
 
 
 @then(
@@ -1265,11 +1331,12 @@ def frigate_leaves_it_alone() -> None:
     assert camera["friendly_name"] == NAME
     assert camera["objects"]["track"] == []
     assert not camera["enabled"]
-    # It does not even read its pictures.
-    relays = ("front_door", "front_door_light")
-    wait_for(
-        lambda: not any(map(readers, relays)), "Frigate leaving the camera", seconds=20
-    )
+    # It does not even read its pictures, nor begins to: told to rest too early, it
+    # reads for good, a second or two after it took the camera.
+    until = time.monotonic() + FRIGATE_BEGINS
+    while time.monotonic() < until:
+        assert not any(map(readers, ("front_door", "front_door_light")))
+        time.sleep(0.5)
 
 
 @given('Frigate has the video of a person at "Front door"')

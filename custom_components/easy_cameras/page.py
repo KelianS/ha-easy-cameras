@@ -98,15 +98,7 @@ class CamerasPage:
                     "max_columns": 3,
                     "sections": sections,
                 },
-                *(
-                    self._view(camera, answers, entity)
-                    for camera, answers in cameras
-                    if (
-                        entity := onvif.camera_entity(
-                            self.hass, camera.data[CONF_ONVIF]
-                        )
-                    )
-                ),
+                *(self._view(camera, answers) for camera, answers in cameras),
             ],
         }
 
@@ -141,13 +133,15 @@ class CamerasPage:
                         "visibility": [_is_known(seen), *records],
                     }
                 )
-            facts.append(
-                {
-                    "type": "button",
-                    "text": texts["not_recorded"],
-                    "visibility": [_not(records)] if records else [],
-                }
-            )
+            if switch or not name:
+                facts.append(
+                    {
+                        "type": "button",
+                        "text": texts["not_recorded"],
+                        # Frigate said so, or does not have it.
+                        "visibility": [_is(switch, STATE_OFF)] if name else [],
+                    }
+                )
         if entity := onvif.camera_entity(self.hass, camera.data[CONF_ONVIF]):
             pictures.append((entity, []))
         cards = []
@@ -194,8 +188,9 @@ class CamerasPage:
             ),
         ]
 
-    def _view(self, camera: ConfigSubentry, answers: str, entity: str) -> dict:
-        """Show a camera alone, on a page of its own."""
+    def _view(self, camera: ConfigSubentry, answers: str) -> dict:
+        """Show a camera alone, on a page of its own, whatever pictures it has left."""
+        entity = onvif.camera_entity(self.hass, camera.data[CONF_ONVIF]) or answers
         return {
             "title": camera.title,
             "path": _path(answers),
