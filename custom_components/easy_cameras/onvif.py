@@ -2,18 +2,18 @@
 
 import asyncio
 from collections.abc import Mapping
-from contextlib import suppress
 from typing import Any
 
 from homeassistant.components.camera import async_get_image, async_get_stream_source
-from homeassistant.config_entries import SOURCE_USER, ConfigEntry, ConfigEntryState
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType, InvalidData, UnknownFlow
+from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from yarl import URL
 
-from .const import CONF_CAN_TURN, CONF_ONVIF, LOGGER, CannotAdd
+from .const import CONF_CAN_TURN, CONF_ONVIF, CannotAdd
+from .dialogs import async_fill_in, errors
 from .discovery import FoundCamera
 
 ONVIF = "onvif"
@@ -40,30 +40,7 @@ async def async_add(
         "username": username,
         "password": password,
     }
-    flows = hass.config_entries.flow
-    screen = await flows.async_init(ONVIF, context={"source": SOURCE_USER})
-    try:
-        for step in ("user", "configure"):
-            if (screen["type"], screen.get("step_id")) != (FlowResultType.FORM, step):
-                raise CannotAdd("unexpected")
-            # The form changes from one Home Assistant to the next: answer what it
-            # asks, and stop if it asks something we do not know.
-            asked = {_name(field) for field in screen["data_schema"].schema}
-            if not asked <= known.keys():
-                LOGGER.warning(
-                    "The ONVIF integration asks for %s", asked - known.keys()
-                )
-                raise CannotAdd("unexpected")
-            screen = await flows.async_configure(
-                screen["flow_id"], {field: known[field] for field in asked}
-            )
-    except InvalidData as err:
-        LOGGER.warning("The ONVIF integration refused our answers: %s", err)
-        raise CannotAdd("unexpected") from err
-    finally:
-        with suppress(UnknownFlow):  # It went to its end.
-            flows.async_abort(screen["flow_id"])
-
+    screen = await async_fill_in(hass, ONVIF, ("user", "configure"), known)
     if screen["type"] is FlowResultType.CREATE_ENTRY:
         return screen["result"], True
     if screen["type"] is FlowResultType.ABORT:
@@ -72,18 +49,10 @@ async def async_add(
                 if entry.data["host"] == camera.host:
                     return entry, False
         raise CannotAdd("no_h264" if screen["reason"] == "no_h264" else "unexpected")
-    errors = set((screen["errors"] or {}).values())
     for reason in ("auth_failed", "onvif_error"):
-        if reason in errors:
+        if reason in errors(screen):
             raise CannotAdd(reason)
     raise CannotAdd("cannot_connect")
-
-
-def _name(field: Any) -> str:
-    """Return the name of a form's field, under its markers."""
-    while not isinstance(field, str):
-        field = field.schema
-    return field
 
 
 async def async_check_picture(hass: HomeAssistant, entry: ConfigEntry) -> None:

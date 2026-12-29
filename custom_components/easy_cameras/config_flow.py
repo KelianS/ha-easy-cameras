@@ -44,6 +44,7 @@ from .const import (
     CONF_LEFT,
     CONF_ONVIF,
     CONF_ONVIF_IS_OURS,
+    CONF_PROTOCOL,
     CONF_STREAMS,
     DOMAIN,
     CannotAdd,
@@ -467,6 +468,7 @@ class CameraFlow(ConfigSubentryFlow):
             CONF_ONVIF_IS_OURS: self._entry_is_ours,
             CONF_FRIGATE: frigate_camera,
             CONF_FRIGATE_IS_OURS: frigate_is_ours,
+            CONF_PROTOCOL: self._camera.protocol,
         } | self._described
         name = self._answers[CONF_NAME]
         area = self._answers.get(CONF_AREA_ID)

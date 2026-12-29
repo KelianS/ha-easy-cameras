@@ -3,8 +3,10 @@
 import base64
 from datetime import datetime
 import io
+import json
 import random
 import re
+import shutil
 import socket
 import time
 from typing import Any
@@ -17,6 +19,7 @@ from camera_view import (
     RECORDING,
     back_to_the_controls,
     choice,
+    has_no_arrows,
     live_plays,
     open_its_detections,
     open_view,
@@ -24,6 +27,7 @@ from camera_view import (
     press_the_left_arrow,
     pressable,
     recording,
+    soon,
     switch_recording,
     tick,
     turns_left_and_stops,
@@ -36,7 +40,9 @@ from conftest import (
     HOME_ASSISTANT,
     PASSWORD,
     PERSON,
+    STORED,
     STRATEGY,
+    V380_LOCAL,
     Dialog,
     FrigateLine,
     HomeAssistant,
@@ -467,7 +473,9 @@ def calls_it_by_its_name(home_assistant: HomeAssistant) -> None:
 
 
 @when("I give Home Assistant the new address of the camera")
-def give_its_new_address(home_assistant: HomeAssistant) -> None:
+def give_its_new_address(
+    home_assistant: HomeAssistant, camera: str = "camera", port: int = 2020
+) -> None:
     [entry] = home_assistant.entries("onvif")
     # The simulated camera also answers to its name.
     dialog = Dialog(
@@ -476,10 +484,10 @@ def give_its_new_address(home_assistant: HomeAssistant) -> None:
         "onvif",
         entry_id=entry["entry_id"],
     )
-    dialog.answer(host="camera", port=2020, **ACCOUNT)
+    dialog.answer(host=camera, port=port, **ACCOUNT)
     assert dialog.screen["reason"] == "reconfigure_successful", dialog.screen
     wait_for(
-        lambda: "http://camera:2020" in home_assistant.links("onvif"),
+        lambda: f"http://{camera}:{port}" in home_assistant.links("onvif"),
         "Home Assistant reading the camera there",
     )
 
@@ -1058,6 +1066,187 @@ def leave(home_assistant: HomeAssistant, name: str) -> None:
         entry_id=entry["entry_id"],
         subentry_id=camera["subentry_id"],
     )
+
+
+# Recognise
+
+
+@pytest.fixture
+def v380_local() -> bool:
+    """Whether V380 Local is there from the start: not unless the scenario says so."""
+    return False
+
+
+def have_v380_local(home_assistant: HomeAssistant, there: bool = True) -> None:
+    """Put the folder of V380 Local, or take it away, and restart if that changed."""
+    if (V380_LOCAL / "manifest.json").exists() is there:
+        return
+    released = V380_LOCAL / "released"
+    if there:
+        shutil.copytree(released, V380_LOCAL, dirs_exist_ok=True)
+    else:
+        for file in V380_LOCAL.iterdir():
+            if file.is_dir() and file != released:
+                shutil.rmtree(file)
+            elif file != released:
+                file.unlink()
+    restarts(home_assistant)
+
+
+@given("V380 Local is installed", target_fixture="v380_local")
+def v380_local_is_installed(home_assistant: HomeAssistant) -> bool:
+    have_v380_local(home_assistant)
+    return True
+
+
+when("I install V380 Local")(have_v380_local)
+
+
+@given("V380 Local already has my camera", target_fixture="v380_local")
+def v380_local_already_has_it(home_assistant: HomeAssistant) -> bool:
+    have_v380_local(home_assistant)
+    ask_camera("v380", "whole")
+    dialog = home_assistant.open("v380_local")
+    dialog.answer(host=address("v380"), **ACCOUNT)
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+    return True
+
+
+@then("my V380 camera is in the list, named a V380 camera")
+def in_the_list_as_a_v380(dialog: Dialog) -> None:
+    here = address("v380")
+    named = [
+        choice["value"]
+        for choice in dialog.options("camera")
+        if choice["label"].startswith("V380") and choice["value"] in choice["label"]
+    ]
+    assert named == [here]
+
+
+@when(
+    "I add a camera that is not a V380, with the same port open",
+    target_fixture="dialog",
+)
+def add_one_that_is_not_a_v380(home_assistant: HomeAssistant) -> Dialog:
+    ask_camera("camera", "listens")
+    return add_the_camera(home_assistant)
+
+
+@then("it is added as before, with its own arrows")
+def added_as_before(home_assistant: HomeAssistant, dialog: Dialog, phone: Page) -> None:
+    [label] = [
+        choice["label"]
+        for choice in dialog.shown["pick"]["data_schema"][0]["selector"]["select"][
+            "options"
+        ]
+        if choice["value"] == address("camera")
+    ]
+    assert label.startswith("Tapo C200")
+    on_the_page(home_assistant)
+    press_the_left_arrow(phone)
+    turns_left_and_stops()
+
+
+@when('I add the camera "Front door", a V380')
+def add_the_v380(
+    home_assistant: HomeAssistant, v380_local: bool, how: str = "whole", **answers: str
+) -> None:
+    have_v380_local(home_assistant, there=v380_local)
+    ask_camera("v380", how)
+    dialog = sign_in(home_assistant, "v380", **answers)
+    dialog.choose("finish")
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+
+
+@given('an older Easy Cameras added it as "Front door"')
+def an_older_one_added_it(home_assistant: HomeAssistant, v380_local: bool) -> None:
+    add_the_v380(home_assistant, v380_local)
+    newer = {"protocol", "turned_by", "turned_by_is_ours"}
+
+    def older() -> dict[str, Any] | None:
+        """Return what Home Assistant keeps, once it wrote it, as it was before."""
+        stored = json.loads(STORED.read_text())
+        for entry in stored["data"]["entries"]:
+            for camera in entry["subentries"]:
+                if newer <= camera["data"].keys():
+                    for key in newer:
+                        del camera["data"][key]
+                    return stored
+        return None
+
+    STORED.write_text(json.dumps(wait_for(older, "All that is kept of the camera")))
+    restarts(home_assistant)
+
+
+@then("V380 Local has it too, with the same account")
+def v380_local_has_it(home_assistant: HomeAssistant) -> None:
+    [entry] = wait_for(lambda: home_assistant.entries("v380_local"), "V380 Local")
+    wait_for(
+        lambda: home_assistant.entries("v380_local")[0]["state"] == "loaded",
+        "V380 Local having the camera",
+    )
+    # It keeps an account only once the camera took it, and a wrong one was never tried.
+    assert ask_camera("v380", "v380-refusals") == "0"
+    assert entry["title"] == "V380"
+
+
+@then("the arrows of its view go through V380 Local")
+def arrows_go_through_v380_local(phone: Page) -> None:
+    press_the_left_arrow(phone)
+    turns_left_one_step()
+
+
+@then("V380 Local turns it left, one step")
+def turns_left_one_step() -> None:
+    def moves() -> list[str]:
+        return json.loads(ask_camera("v380", "v380-moves"))
+
+    soon(lambda: "stop" in moves(), "The stop")
+    time.sleep(1)
+    *left, stop = moves()
+    assert (set(left), stop) == ({"left"}, "stop")
+    # And nothing the other way, which it does not obey.
+    assert ask_camera("v380", "moves") == "[]"
+
+
+@then("its live video plays, and it has no arrows in its view")
+def plays_without_arrows(home_assistant: HomeAssistant, phone: Page) -> None:
+    wait_for(lambda: home_assistant.notices("no_arrows_missing"), "The notice")
+    has_no_arrows(phone)
+
+
+@then("I am told to install V380 Local to turn it, one press away")
+def told_to_install_v380_local(home_assistant: HomeAssistant) -> None:
+    [notice] = home_assistant.notices("no_arrows_missing")
+    texts, about = home_assistant.texts("issues"), notice["translation_placeholders"]
+    title, told = (
+        texts[f"no_arrows_missing.{part}"].format(**about)
+        for part in ("title", "description")
+    )
+    assert title == f"Install V380 Local to turn the camera {NAME}"
+    assert (
+        "[Open V380 Local in the Marketplace](https://my.home-assistant.io/redirect/"
+        "hacs_repository/?owner=KelianS&repository=ha-v380-local&category=integration)"
+    ) in told
+    assert "(https://github.com/KelianS/ha-v380-local#install)" in told
+
+
+@then("V380 Local has it only once")
+@then("V380 Local still has it")
+def v380_local_has_it_once(home_assistant: HomeAssistant) -> None:
+    # What Easy Cameras added for it is what it takes back.
+    if not home_assistant.ask(
+        "config_entries/subentries/list",
+        entry_id=home_assistant.entries("easy_cameras")[0]["entry_id"],
+    ):
+        wait_for(lambda: not home_assistant.entries("onvif"), "The camera leaving")
+    [entry] = home_assistant.entries("v380_local")
+    assert entry["state"] == "loaded"
+
+
+@then("V380 Local no longer has it")
+def v380_local_no_longer_has_it(home_assistant: HomeAssistant) -> None:
+    wait_for(lambda: not home_assistant.entries("v380_local"), "V380 Local without it")
 
 
 # In Frigate

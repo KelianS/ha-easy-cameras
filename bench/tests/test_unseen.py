@@ -1,6 +1,7 @@
 """What no scenario tells: a mistake the user would only see if it came back."""
 
 from concurrent.futures import ThreadPoolExecutor
+import json
 import re
 from threading import Event
 import time
@@ -11,9 +12,11 @@ from conftest import (
     DASHBOARD,
     FRIGATE_ACCOUNT,
     HOME_ASSISTANT,
+    STORED,
     FrigateLine,
     HomeAssistant,
     announce,
+    ask_camera,
     ask_frigate,
     frigate_cameras,
     wait_for,
@@ -25,12 +28,15 @@ from test_specs import (
     add_another_camera,
     add_the_camera,
     add_the_page,
+    add_the_v380,
+    an_older_one_added_it,
     change_frigate,
     choose,
     frigate_already_has_it,
     frigate_is_connected,
     frigate_said_it_sees_nothing,
     frigates_file,
+    give_its_new_address,
     glance,
     heard_of_the_camera,
     installed,
@@ -42,7 +48,11 @@ from test_specs import (
     remove_it,
     restarts,
     switch_off,
+    turns_left_one_step,
     uninstall,
+    v380_local_already_has_it,
+    v380_local_has_it,
+    v380_local_is_installed,
 )
 
 
@@ -735,3 +745,124 @@ def test_reload_should_be_one_when_a_second_camera_leaves_before_it(
     wait_for(lambda: counted() == [], "Frigate forgetting the second")
     time.sleep(10)
     assert reloads == [[]]
+
+
+def turned_by(home_assistant: HomeAssistant) -> Any:
+    """Return what the arrows of the only camera press."""
+    [camera] = [
+        known["entity_id"]
+        for known in home_assistant.ask("config/entity_registry/list")
+        if known["platform"] == "onvif"
+        and known["entity_id"].startswith("camera.")
+        and not known["disabled_by"]
+    ]
+    return home_assistant.ask("easy_cameras/camera", entity=camera)["turn"]
+
+
+def presses_left(home_assistant: HomeAssistant) -> None:
+    """Press what the left arrow presses, and make sure the V380 turned."""
+    buttons = wait_for(lambda: turned_by(home_assistant), "The arrows")
+    assert set(buttons) == {"left", "up", "down", "right"}
+    home_assistant.post("services/button/press", {"entity_id": buttons["left"]})
+    turns_left_one_step()
+
+
+def questions() -> int:
+    """Return how many times the V380 was asked whether it is one."""
+    return int(ask_camera("v380", "v380-questions"))
+
+
+def test_account_should_be_tried_once_when_the_v380_refuses_it(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_is_installed(home_assistant)
+
+    add_the_v380(home_assistant, v380_local=True, password="wrong")
+
+    def why() -> list[dict[str, Any]]:
+        return home_assistant.notices("no_arrows_invalid_auth")
+
+    [notice] = wait_for(why, "The notice")
+    assert notice["translation_placeholders"]["name"] == NAME
+    restarts(home_assistant)
+    # Longer than a try takes.
+    time.sleep(5)
+    assert why()
+    assert ask_camera("v380", "v380-refusals") == "1"
+    assert turned_by(home_assistant) is None
+
+    # As the notice says.
+    v380_local_already_has_it(home_assistant)
+    presses_left(home_assistant)
+    assert why() == []
+
+
+def test_notice_should_say_so_when_v380_local_asks_what_is_not_known(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_is_installed(home_assistant)
+
+    add_the_v380(home_assistant, v380_local=True, how="numberless")
+
+    wait_for(lambda: home_assistant.notices("no_arrows_unexpected"), "The notice")
+    assert home_assistant.entries("v380_local") == []
+    assert home_assistant.ask("config_entries/flow/progress") == []
+    assert turned_by(home_assistant) is None
+
+
+def test_camera_should_be_asked_once_when_an_older_version_added_it(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_already_has_it(home_assistant)
+    an_older_one_added_it(home_assistant, v380_local=True)
+    presses_left(home_assistant)
+    # When it was added, then once.
+    assert questions() == 2
+
+    restarts(home_assistant)
+
+    wait_for(lambda: turned_by(home_assistant), "The arrows")
+    assert questions() == 2
+
+
+def test_arrows_should_follow_when_the_v380_changes_address(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_is_installed(home_assistant)
+    add_the_v380(home_assistant, v380_local=True)
+    v380_local_has_it(home_assistant)
+
+    give_its_new_address(home_assistant, "v380", 8899)
+
+    def moved() -> bool:
+        stored = json.loads(STORED.read_text())["data"]["entries"]
+        return "v380" in [
+            entry["data"]["host"] for entry in stored if entry["domain"] == "v380_local"
+        ]
+
+    wait_for(moved, "V380 Local knowing the address")
+    presses_left(home_assistant)
+    remove_it(home_assistant)
+    wait_for(lambda: not home_assistant.entries("v380_local"), "V380 Local without it")
+
+
+def test_v380_should_not_come_back_when_i_took_it_out_of_v380_local(
+    home_assistant: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    v380_local_is_installed(home_assistant)
+    add_the_v380(home_assistant, v380_local=True)
+    v380_local_has_it(home_assistant)
+    wait_for(lambda: turned_by(home_assistant), "The arrows")
+    [entry] = home_assistant.entries("v380_local")
+
+    home_assistant.remove(entry)
+    restarts(home_assistant)
+
+    time.sleep(5)
+    assert home_assistant.entries("v380_local") == []
+    assert turned_by(home_assistant) is None

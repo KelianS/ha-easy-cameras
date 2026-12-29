@@ -31,6 +31,8 @@ from .const import (
     CONF_ONVIF,
     CONF_ONVIF_IS_OURS,
     CONF_STREAMS,
+    CONF_TURNED_BY,
+    CONF_TURNED_BY_IS_OURS,
     DOMAIN,
     CannotAdd,
 )
@@ -177,6 +179,7 @@ def name_once(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
     """Remove what we added for a camera, and nothing else."""
     async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera.subentry_id}")
+    async_delete_issue(hass, DOMAIN, f"no_arrows_{camera.subentry_id}")
     # Home Assistant would hide them again, whoever adds them back.
     _show_both(hass, camera.data)
     if camera.data[CONF_FRIGATE_IS_OURS] and (entry := frigate.connected(hass)):
@@ -185,6 +188,8 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
         except CannotAdd as err:
             name, key = camera.data[CONF_FRIGATE], camera.subentry_id
             _tell_still_there(hass, err, camera.title, name, key)
+    if camera.data.get(CONF_TURNED_BY_IS_OURS):
+        await async_remove_entry(hass, camera.data[CONF_TURNED_BY])
     if camera.data[CONF_ONVIF_IS_OURS]:
         await async_remove_entry(hass, camera.data[CONF_ONVIF])
 

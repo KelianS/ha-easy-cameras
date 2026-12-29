@@ -10,7 +10,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
-from . import frigate, onvif
+from . import frigate, onvif, turning
 from .const import CONF_FRIGATE, CONF_FRIGATE_IS_OURS, CONF_ONVIF, DOMAIN
 
 
@@ -51,7 +51,7 @@ def about_camera(hass: HomeAssistant, camera: ConfigSubentry) -> dict[str, Any]:
     about = {
         "own": own,
         "answers": ours("binary_sensor", DOMAIN, camera.subentry_id),
-        "turn": own if onvif.can_turn(hass, camera.data) else None,
+        "turn": turning.arrows(hass, camera),
         "kept": False,
     }
     server = frigate.connected(hass)

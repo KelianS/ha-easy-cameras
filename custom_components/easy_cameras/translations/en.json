@@ -278,6 +278,22 @@
     "frigate_behind_another": {
       "title": "Frigate still has the camera {name}",
       "description": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it. Remove the camera `{camera}` in Frigate."
+    },
+    "no_arrows_missing": {
+      "title": "Install {integration} to turn the camera {name}",
+      "description": "The camera {name} is a {brand}. You can see it already. To turn it, Home Assistant needs {integration}, which is free:\n\n1. [Open {integration} in the Marketplace]({marketplace}), then download it.\n2. Restart Home Assistant.\n\nThe arrows then come by themselves, and this notice goes away. Without the Marketplace, [install it by hand]({by_hand})."
+    },
+    "no_arrows_invalid_auth": {
+      "title": "The camera {name} cannot be turned: it refused the password",
+      "description": "You can see the camera {name}, but it refused its username or password when {integration} wanted to turn it. Easy Cameras does not try again: some cameras lock after a few mistakes.\n\n[Add the camera in {integration}]({add}), with the account you gave it in its own app. The arrows then come by themselves, and this notice goes away."
+    },
+    "no_arrows_cannot_connect": {
+      "title": "The camera {name} cannot be turned: it did not answer",
+      "description": "You can see the camera {name}, but it did not answer {integration}, which turns it. Easy Cameras tries again the next time Home Assistant starts."
+    },
+    "no_arrows_unexpected": {
+      "title": "The camera {name} cannot be turned yet",
+      "description": "You can see the camera {name}, but {integration}, which turns it, asked for something Easy Cameras does not know.\n\n[Add the camera in {integration}]({add}). The arrows then come by themselves, and this notice goes away."
     }
   },
   "selector": {
