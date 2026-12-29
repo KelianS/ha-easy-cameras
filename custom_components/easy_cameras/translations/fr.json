@@ -261,6 +261,7 @@
           "no_answer": "Frigate n'a pas redémarré. Frigate tourne-t-il ?",
           "not_back": "Frigate s'est arrêté, et n'est pas encore revenu. S'il ne revient pas, démarrez-le là où vous l'avez installé.",
           "frigate_kept_out": "Frigate n'a pas redémarré : il demande à Easy Cameras de se connecter. Faites-le dans Paramètres, Appareils et services, Easy Cameras, puis réessayez.",
+          "frigate_not_allowed": "Frigate n'a pas redémarré : le compte qu'Easy Cameras utilise n'en a pas le droit. Redémarrez-le dans Frigate.",
           "frigate_behind_another": "Frigate n'a pas redémarré : une autre connexion est demandée avant lui, et Easy Cameras ne sait pas la passer. Redémarrez-le dans Frigate."
         }
       }

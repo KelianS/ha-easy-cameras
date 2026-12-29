@@ -1374,7 +1374,7 @@ def films(camera: str, what: str) -> bool:
 
 @given('Frigate has "Front door" from Easy Cameras, without recording')
 def frigate_has_it_without_recording(home_assistant: HomeAssistant) -> None:
-    add_the_camera(home_assistant, "people")
+    add_the_camera(home_assistant, "people and cars")
     goes_back_to_no_recording("front_door")
 
 
@@ -1392,6 +1392,8 @@ def goes_back_to_no_recording(name: str) -> None:
             ]
         },
         "detect": {"enabled": True},
+        # Not only people: it is a car that drives by here.
+        "objects": {"track": ["person", "car"]},
     }
     # Frigate remembers what it was last asked, even for a camera that comes back.
     forgotten = {"record": {"enabled": False}, "snapshots": {"enabled": False}}
@@ -1617,34 +1619,47 @@ def shows_both_pictures(home_assistant: HomeAssistant) -> None:
 def told_to_restart_frigate(home_assistant: HomeAssistant) -> None:
     title = noticed(home_assistant, "restart_frigate", part="title")
     assert title == "Restart Frigate for the camera {name}"
+    told = home_assistant.texts("issues")[
+        "restart_frigate.fix_flow.step.confirm.description"
+    ]
+    assert "keep photos and videos of what it sees only after it restarts" in told
+    # And it is true: it sees, and keeps nothing.
+    assert a_car_drives_by(home_assistant) == []
 
 
-def restart_frigate(home_assistant: HomeAssistant) -> Dialog:
-    """Agree to what one of the notices offers."""
-    notice = home_assistant.notices("restart_frigate")[0]
-    dialog = Dialog(
+def a_car_drives_by(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
+    """Have Frigate see a car come and go, and return what it kept of it."""
+
+    def counted(cars: str) -> bool:
+        return known(home_assistant).get("sensor.front_door_car_count") == cars
+
+    ask_camera("camera", "car")
+    try:
+        wait_for(lambda: counted("1"), "The car in Home Assistant")
+    finally:
+        ask_camera("camera", "no-car")
+    wait_for(lambda: counted("0"), "The car gone")
+    return things_seen()
+
+
+def open_restart(home_assistant: HomeAssistant) -> Dialog:
+    """Press one of the notices that offer to restart Frigate."""
+    return Dialog(
         home_assistant,
         "repairs/issues/fix",
         "easy_cameras",
-        issue_id=notice["issue_id"],
+        issue_id=home_assistant.notices("restart_frigate")[0]["issue_id"],
     )
-    assert (dialog.screen["type"], dialog.screen["data_schema"]) == ("form", [])
-    told = home_assistant.texts("issues")[
-        f"restart_frigate.fix_flow.step.{dialog.screen['step_id']}.description"
-    ]
-    assert "All the cameras Frigate has are cut" in told
-    dialog.answer()
-    return dialog
 
 
 @when("I let Easy Cameras restart Frigate")
 def let_it_restart_frigate(home_assistant: HomeAssistant) -> None:
     before = frigate_started()
-    dialog = restart_frigate(home_assistant)
+    dialog = open_restart(home_assistant)
+    assert (dialog.screen["type"], dialog.screen["step_id"]) == ("form", "confirm")
+    dialog.answer()
     assert dialog.screen["type"] == "create_entry", dialog.screen
     assert frigate_started() > before
-    # What it did not do before.
-    wait_for(lambda: films("front_door", "person"), "The video of the person")
 
 
 def frigate_started() -> int:
@@ -1656,6 +1671,9 @@ def frigate_started() -> int:
 @then("I am no longer told to restart it")
 def no_longer_told_to_restart(home_assistant: HomeAssistant) -> None:
     assert home_assistant.notices("restart_frigate") == []
+    # Rightly so.
+    kept = a_car_drives_by(home_assistant)
+    assert {(car["has_snapshot"], car["has_clip"]) for car in kept} == {(True, True)}
 
 
 @when(

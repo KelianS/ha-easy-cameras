@@ -261,6 +261,7 @@
           "no_answer": "Frigate did not restart. Is Frigate running?",
           "not_back": "Frigate stopped, and is not back yet. If it does not come back, start it where you installed it.",
           "frigate_kept_out": "Frigate did not restart: it asks Easy Cameras to sign in. Do it in Settings, Devices & services, Easy Cameras, then try again.",
+          "frigate_not_allowed": "Frigate did not restart: the account Easy Cameras uses may not do it. Restart it in Frigate.",
           "frigate_behind_another": "Frigate did not restart: another sign-in stands in front of it, and Easy Cameras cannot pass it. Restart it in Frigate."
         }
       }

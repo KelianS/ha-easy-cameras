@@ -1,7 +1,6 @@
 """Do what a notice offers, when the user agrees."""
 
 import asyncio
-from contextlib import suppress
 from typing import Any, override
 
 from homeassistant.components.repairs import (
@@ -10,18 +9,14 @@ from homeassistant.components.repairs import (
     RepairsFlowResult,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import issue_registry as ir
 
-from . import frigate
-from .cameras import RESTART_FRIGATE, async_describe_all, async_see_restart
-from .const import CannotAdd
-
-# How long Frigate has to come back before we tell to look at it: a slow computer takes
-# a minute.
-BACK_SECONDS = 120
-
-# One asked as it stops may never answer: then it is asked again.
-LOOK_SECONDS = 5
+from .cameras import (
+    RESTART_FRIGATE,
+    async_describe_all,
+    async_restart_frigate,
+    is_restarting,
+)
+from .const import DOMAIN
 
 
 class AskCamerasFlow(ConfirmRepairFlow):
@@ -41,64 +36,42 @@ class AskCamerasFlow(ConfirmRepairFlow):
 
 
 class RestartFrigateFlow(ConfirmRepairFlow):
-    """Restart Frigate once, and wait for it: the notice stays until it is back."""
+    """Restart Frigate, or follow the restart that is under way, until it is back."""
 
-    _return: asyncio.Task[bool] | None = None
+    _restart: asyncio.Task[str | None] | None = None
 
     @override
     async def async_step_confirm(
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
-        """Say what stops meanwhile, then restart it."""
-        if user_input is None:
+        """Say what stops meanwhile, unless it already did."""
+        if user_input is None and not is_restarting(self.hass):
             return await super().async_step_confirm()
-        try:
-            await frigate.async_restart(self.hass, frigate.running(self.hass))
-        except CannotAdd as err:
-            return self.async_abort(reason=frigate.told(err.reason, "no_answer"))
         return await self.async_step_restarting()
 
     async def async_step_restarting(
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
         """Wait for Frigate."""
-        if self._return is None:
-            self._return = self.hass.async_create_task(self._async_is_back())
-        if not self._return.done():
+        if self._restart is None:
+            self._restart = self.hass.async_create_background_task(
+                async_restart_frigate(self.hass), f"{DOMAIN} waits for Frigate"
+            )
+        if not self._restart.done():
             return self.async_show_progress(
                 step_id="restarting",
                 progress_action="restarting",
-                progress_task=self._return,
+                progress_task=self._restart,
             )
-        return self.async_show_progress_done(
-            next_step_id="back" if self._return.result() else "not_back"
-        )
+        return self.async_show_progress_done(next_step_id="restarted")
 
-    async def _async_is_back(self) -> bool:
-        """Whether Frigate came back in time, which takes the notice away."""
-        with suppress(TimeoutError):
-            async with asyncio.timeout(BACK_SECONDS):
-                while ir.async_get(self.hass).async_get_issue(
-                    self.handler, self.issue_id
-                ):
-                    await asyncio.sleep(1)
-                    with suppress(CannotAdd, TimeoutError):
-                        async with asyncio.timeout(LOOK_SECONDS):
-                            await async_see_restart(self.hass)
-                return True
-        return False
-
-    async def async_step_back(
+    async def async_step_restarted(
         self, user_input: dict[str, str] | None = None
     ) -> RepairsFlowResult:
-        """Say that it is done."""
+        """Say that it is done, or why not."""
+        if reason := self._restart.result():
+            return self.async_abort(reason=reason)
         return self.async_create_entry(data={})
-
-    async def async_step_not_back(
-        self, user_input: dict[str, str] | None = None
-    ) -> RepairsFlowResult:
-        """Say what to do."""
-        return self.async_abort(reason="not_back")
 
 
 async def async_create_fix_flow(

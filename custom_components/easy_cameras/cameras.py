@@ -49,6 +49,16 @@ RESTART_FRIGATE = "restart_frigate"
 # Frigate's clock gives its start to the second, and a restart takes longer.
 RESTART_SECONDS = 5
 
+# How long Frigate has to come back before we tell to look at it: a slow computer takes
+# a minute.
+BACK_SECONDS = 120
+
+# One asked as it stops may never answer: then it is asked again.
+LOOK_SECONDS = 5
+
+# The last restart of Frigate, the same for everyone who asks while it is under way.
+RESTART: HassKey[asyncio.Task[str | None]] = HassKey(f"{DOMAIN}_restart")
+
 
 def address(hass: HomeAssistant, data: Mapping[str, Any]) -> tuple[str, int] | None:
     """Return where the camera answers."""
@@ -300,6 +310,42 @@ async def async_see_restart(hass: HomeAssistant) -> None:
     for notice in _restarts_offered(hass):
         if now - notice.data["started"] > RESTART_SECONDS:
             async_delete_issue(hass, DOMAIN, notice.issue_id)
+
+
+@callback
+def is_restarting(hass: HomeAssistant) -> bool:
+    """Whether Frigate is restarting because someone agreed to it."""
+    return RESTART in hass.data and not hass.data[RESTART].done()
+
+
+async def async_restart_frigate(hass: HomeAssistant) -> str | None:
+    """Restart Frigate, once for all who ask: return why it is not back, if so."""
+    if not is_restarting(hass):
+        hass.data[RESTART] = hass.async_create_background_task(
+            _async_restart(hass), f"{DOMAIN} restarts Frigate"
+        )
+    # Who no longer waits does not end it.
+    return await asyncio.shield(hass.data[RESTART])
+
+
+async def _async_restart(hass: HomeAssistant) -> str | None:
+    try:
+        # It may have restarted since it was offered.
+        await async_see_restart(hass)
+        if not (offers := {notice.issue_id for notice in _restarts_offered(hass)}):
+            return None
+        await frigate.async_restart(hass, frigate.running(hass))
+    except CannotAdd as err:
+        return frigate.told(err.reason, "no_answer")
+    with suppress(TimeoutError):
+        async with asyncio.timeout(BACK_SECONDS):
+            while offers & {notice.issue_id for notice in _restarts_offered(hass)}:
+                await asyncio.sleep(1)
+                with suppress(CannotAdd, TimeoutError):
+                    async with asyncio.timeout(LOOK_SECONDS):
+                        await async_see_restart(hass)
+            return None
+    return "not_back"
 
 
 def _restarts_offered(hass: HomeAssistant) -> list[IssueEntry]:

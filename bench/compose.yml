@@ -57,6 +57,7 @@ services:
     volumes:
       - ./frigate/config.yml:/config.yml:ro
     # Easy Cameras changes this file: it works on a copy, still there when Frigate restarts.
+    # A new container has a new one: --force-recreate, where a bench starts.
     entrypoint: sh -c "mkdir -p /config; cp -n /config.yml /config/config.yml; exec /init"
     # Frigate restarts by stopping its container: started again as its documentation says.
     restart: unless-stopped
