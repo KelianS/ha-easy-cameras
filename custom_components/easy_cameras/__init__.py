@@ -16,6 +16,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.issue_registry import async_delete_issue
+from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 
 from . import page
@@ -52,7 +53,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             )
         await async_send_to_frigate(hass, entries[0])
 
-    hass.services.async_register(DOMAIN, "send_to_frigate", send_to_frigate)
+    async_register_admin_service(hass, DOMAIN, "send_to_frigate", send_to_frigate)
     return True
 
 

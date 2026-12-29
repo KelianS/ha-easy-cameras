@@ -63,11 +63,31 @@ class CamerasPage:
             "sensor", DOMAIN, self._entry.entry_id
         )
 
-    async def async_load(self) -> dict[str, Any]:
-        """Return the page as a dashboard."""
+    async def async_load(self, is_admin: bool) -> dict[str, Any]:
+        """Return the page as a dashboard, with only what who opens it may do."""
         texts = await _async_texts(self.hass)
-        cameras = list(self._entry.subentries.values())
-        sections = [self._cards(camera, texts) for camera in cameras]
+        sections = [
+            self._cards(camera, texts) for camera in self._entry.subentries.values()
+        ]
+        if is_admin:
+            sections += self._set_up(texts)
+        return {
+            "title": texts["cameras"],
+            "views": [
+                {
+                    "title": texts["cameras"],
+                    "type": "sections",
+                    "max_columns": 3,
+                    "sections": [
+                        {"type": "grid", "cards": cards} for cards in sections if cards
+                    ],
+                }
+            ],
+        }
+
+    def _set_up(self, texts: dict[str, str]) -> list[list[dict]]:
+        """Offer what Home Assistant lets only an administrator do."""
+        sections = []
         if frigate.connected(self.hass) is None:
             sections.append(
                 [
@@ -77,7 +97,9 @@ class CamerasPage:
                     }
                 ]
             )
-        elif not all(camera.data[CONF_FRIGATE] for camera in cameras):
+        elif not all(
+            camera.data[CONF_FRIGATE] for camera in self._entry.subentries.values()
+        ):
             sections.append(
                 [
                     _button(
@@ -102,19 +124,7 @@ class CamerasPage:
                 )
             ]
         )
-        return {
-            "title": texts["cameras"],
-            "views": [
-                {
-                    "title": texts["cameras"],
-                    "type": "sections",
-                    "max_columns": 3,
-                    "sections": [
-                        {"type": "grid", "cards": cards} for cards in sections if cards
-                    ],
-                }
-            ],
-        }
+        return sections
 
     def _cards(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
         """Show the camera, or say that it does not answer: never an old picture."""
@@ -290,7 +300,11 @@ async def _async_open(
         return
     ir.async_delete_issue(hass, DOMAIN, ADD_PAGE)
     connection.send_result(
-        msg["id"], {"page": await page.async_load(), "changes": page.changes}
+        msg["id"],
+        {
+            "page": await page.async_load(connection.user.is_admin),
+            "changes": page.changes,
+        },
     )
 
 

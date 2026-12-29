@@ -112,7 +112,9 @@ class HomeAssistant:
     def cameras_page(self) -> dict[str, Any]:
         """Return the Cameras page, as a browser that stays open on it shows it."""
         if self._page is None:
-            self._add_dashboard()
+            added = self.ask("lovelace/dashboards/list")
+            if DASHBOARD not in [dashboard["url_path"] for dashboard in added]:
+                self._add_dashboard()
             stored = self.ask("lovelace/config", url_path=DASHBOARD)
             assert stored == {"strategy": {"type": f"custom:{STRATEGY}"}}
             self._page_changes = (self.ask("easy_cameras/page")["changes"], None)
@@ -352,6 +354,16 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     items[:] = items[part - 1 :: parts]
 
 
+def _signed_in(code: str) -> HomeAssistant:
+    token = requests.post(
+        f"{HOME_ASSISTANT}/auth/token",
+        data={"grant_type": "authorization_code", "code": code, "client_id": CLIENT_ID},
+        timeout=30,
+    )
+    token.raise_for_status()
+    return HomeAssistant(token.json()["access_token"])
+
+
 @pytest.fixture(scope="session")
 def home_assistant() -> HomeAssistant:
     """Create the test account on a brand new Home Assistant, and sign in."""
@@ -367,17 +379,7 @@ def home_assistant() -> HomeAssistant:
         timeout=30,
     )
     created.raise_for_status()
-    token = requests.post(
-        f"{HOME_ASSISTANT}/auth/token",
-        data={
-            "grant_type": "authorization_code",
-            "code": created.json()["auth_code"],
-            "client_id": CLIENT_ID,
-        },
-        timeout=30,
-    )
-    token.raise_for_status()
-    signed_in = HomeAssistant(token.json()["access_token"])
+    signed_in = _signed_in(created.json()["auth_code"])
     wait_for(
         lambda: signed_in.get("config").json()["state"] == "RUNNING",
         "Home Assistant running",
@@ -392,6 +394,35 @@ def home_assistant() -> HomeAssistant:
             else {},
         )
     return signed_in
+
+
+@pytest.fixture
+def someone_else(home_assistant: HomeAssistant) -> Iterator[HomeAssistant]:
+    """Sign in as a user who is not an administrator."""
+    account = {"username": "someone", "password": "someone"}
+    user = home_assistant.ask(
+        "config/auth/create", name="Someone", group_ids=["system-users"]
+    )["user"]["id"]
+    home_assistant.ask(
+        "config/auth_provider/homeassistant/create", user_id=user, **account
+    )
+    login = f"{HOME_ASSISTANT}/auth/login_flow"
+    asked = requests.post(
+        login,
+        json={
+            "client_id": CLIENT_ID,
+            "handler": ["homeassistant", None],
+            "redirect_uri": CLIENT_ID,
+        },
+        timeout=30,
+    ).json()
+    answer = requests.post(
+        f"{login}/{asked['flow_id']}",
+        json=account | {"client_id": CLIENT_ID},
+        timeout=30,
+    ).json()
+    yield _signed_in(answer["result"])
+    home_assistant.ask("config/auth/delete", user_id=user)
 
 
 @pytest.fixture(scope="session")

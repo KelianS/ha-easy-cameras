@@ -29,6 +29,7 @@ from conftest import (
     wait_for,
 )
 from PIL import Image
+import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 import requests
 
@@ -505,6 +506,36 @@ def add_a_camera_that_cannot_turn(home_assistant: HomeAssistant) -> None:
 @then("it has no arrows on the Cameras page")
 def has_no_arrows(home_assistant: HomeAssistant) -> None:
     assert "mdi:arrow" not in json.dumps(under_the_picture(home_assistant))
+
+
+@when("someone who is not an administrator opens the Cameras page")
+def someone_else_opens_the_page(
+    home_assistant: HomeAssistant, someone_else: HomeAssistant
+) -> None:
+    offers_to_send(home_assistant)
+    under_the_picture(someone_else)
+
+
+@then('they see "Front door", and can turn it')
+def they_see_it_and_can_turn_it(someone_else: HomeAssistant) -> None:
+    [[picture, _]] = blocks(someone_else)
+    seen = someone_else.get(f"camera_proxy/{picture['entity']}").content
+    assert Image.open(io.BytesIO(seen)).size == LARGE
+    press_the_left_arrow(someone_else)
+    asked_to_turn_left()
+
+
+@then("nothing lets them add a camera, or send it to Frigate")
+def nothing_lets_them(someone_else: HomeAssistant) -> None:
+    # On their page: the picture and its arrows, nothing else.
+    kinds = [card["type"] for block in blocks(someone_else) for card in block]
+    assert kinds == ["picture-entity", "horizontal-stack"]
+    # Nor without a button.
+    with pytest.raises(AssertionError, match="Unauthorized"):
+        someone_else.post("services/easy_cameras/send_to_frigate", {})
+    assert frigate_cameras() == {}
+    with pytest.raises(AssertionError, match="Unauthorized"):
+        add_a_camera(someone_else)
 
 
 def recording(home_assistant: HomeAssistant) -> dict[str, Any]:
