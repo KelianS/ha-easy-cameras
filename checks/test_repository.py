@@ -8,7 +8,8 @@ import re
 import subprocess
 
 ROOT = Path(__file__).parent.parent
-TRANSLATIONS = ROOT / "custom_components/easy_cameras/translations"
+PRODUCT = ROOT / "custom_components/easy_cameras"
+TRANSLATIONS = PRODUCT / "translations"
 
 # A scenario is read by someone who does not code.
 JARGON = re.compile(
@@ -100,6 +101,19 @@ def test_translations_should_say_the_same_things_when_the_language_changes() -> 
 
     assert {"en", "fr"} <= languages.keys()
     assert [name for name, said in languages.items() if said != languages["en"]] == []
+
+
+def test_kinds_should_be_the_same_when_an_action_or_an_automation_offers_them() -> None:
+    [everyday] = re.findall(
+        r"^EVERYDAY = \((.+)\)$", (PRODUCT / "frigate.py").read_text(), re.MULTILINE
+    )
+    kinds = everyday.replace('"', "")
+
+    for file in ("services.yaml", "triggers.yaml"):
+        assert f"options: [{kinds}]" in (PRODUCT / file).read_text()
+    for file in TRANSLATIONS.glob("*.json"):
+        named = json.loads(file.read_text(encoding="utf-8"))["selector"]["kind"]
+        assert list(named["options"]) == kinds.split(", ")
 
 
 def test_test_should_say_subject_effect_and_condition_when_it_is_named() -> None:
