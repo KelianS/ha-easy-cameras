@@ -913,17 +913,32 @@ def can_start_an_automation(home_assistant: HomeAssistant) -> None:
             home_assistant.delete(f"config/automation/config/{automation}")
 
 
-@when('I remove "Front door"')
-def remove_it(home_assistant: HomeAssistant) -> None:
+@when('I remove "Front door"', target_fixture="before")
+def remove_it(home_assistant: HomeAssistant) -> set[str]:
+    before = set(known(home_assistant))
+    time.sleep(FRIGATE_SETTLES)
+    leave(home_assistant, NAME)
+    return before
+
+
+def known(home_assistant: HomeAssistant) -> dict[str, str]:
+    """Return all that Home Assistant knows, by entity."""
+    return {
+        state["entity_id"]: state["state"]
+        for state in home_assistant.cameras(all_kinds=True)
+    }
+
+
+def leave(home_assistant: HomeAssistant, name: str) -> None:
+    """Delete a camera on the page of Easy Cameras."""
     [entry] = home_assistant.entries("easy_cameras")
     [camera] = [
         camera
         for camera in home_assistant.ask(
             "config_entries/subentries/list", entry_id=entry["entry_id"]
         )
-        if camera["title"] == NAME
+        if camera["title"] == name
     ]
-    time.sleep(FRIGATE_SETTLES)
     home_assistant.ask(
         "config_entries/subentries/delete",
         entry_id=entry["entry_id"],
@@ -1323,26 +1338,26 @@ def frigate_still_looks_on_the_other() -> None:
 
 
 @then('Home Assistant still knows what "Garden" sees')
-def still_knows_what_the_other_sees(home_assistant: HomeAssistant) -> None:
-    def known() -> dict[str, str]:
-        return {
-            state["entity_id"]: state["state"]
-            for state in home_assistant.cameras(all_kinds=True)
-        }
-
+def still_knows_what_the_other_sees(
+    home_assistant: HomeAssistant, before: set[str]
+) -> None:
     # Until Home Assistant followed Frigate, nothing could be wrong yet.
+    assert "camera.front_door" in before
     wait_for(
-        lambda: "camera.front_door" not in known(), "Home Assistant without the camera"
+        lambda: "camera.front_door" not in known(home_assistant),
+        "Home Assistant without the camera",
     )
     people = "sensor.garden_person_count"
     wait_for(
-        lambda: known().get(people, "unavailable") != "unavailable",
+        lambda: known(home_assistant).get(people, "unavailable") != "unavailable",
         "What Frigate says of the other camera",
         seconds=20,
     )
-    assert known()["sensor.garden_review_status"] != "unavailable"
+    assert known(home_assistant)["sensor.garden_review_status"] != "unavailable"
     announce("frigate/garden/person", b"1", kept=False)
-    wait_for(lambda: known()[people] == "1", "The person in Home Assistant")
+    wait_for(
+        lambda: known(home_assistant)[people] == "1", "The person in Home Assistant"
+    )
 
 
 def noticed(

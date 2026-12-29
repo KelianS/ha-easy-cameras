@@ -3,15 +3,25 @@
 import re
 import time
 
-from conftest import FRIGATE_ACCOUNT, FrigateLine, HomeAssistant, ask_frigate
+from conftest import (
+    FRIGATE_ACCOUNT,
+    FrigateLine,
+    HomeAssistant,
+    ask_frigate,
+    wait_for,
+)
 from test_specs import (
+    NAME,
+    add_another_camera,
     add_the_camera,
     add_the_page,
     frigate_is_connected,
     installed,
+    leave,
     nothing_left_to_ask,
     page,
     recording,
+    remove_it,
     switch_recording,
     under_the_picture,
 )
@@ -64,3 +74,63 @@ def test_page_notice_should_stay_when_the_page_opens_for_someone_else(
     assert home_assistant.notices("add_page") != []
     page(home_assistant)
     assert home_assistant.notices("add_page") == []
+
+
+def counted() -> list[str]:
+    """Return the cameras in Frigate's figures."""
+    return list(ask_frigate("GET", "stats")["cameras"])
+
+
+def watch_reloads(frigate_line: FrigateLine, failures: int = 0) -> list[list[str]]:
+    """List the cameras Frigate counts each time its integration starts.
+
+    Fail the first answers to Easy Cameras, which asks for figures that are new.
+    """
+    reloads: list[list[str]] = []
+    left = [None] * failures
+
+    def watch(asked: str) -> str | None:
+        if "GET /api/version" in asked:
+            reloads.append(counted())
+        if "GET /api/stats" in asked and "X-Cache-Bypass" in asked and left:
+            left.pop()
+            return "500 Internal Server Error"
+        return None
+
+    frigate_line.refuse(watch)
+    return reloads
+
+
+def test_reload_should_wait_for_frigate_when_an_answer_fails(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant)
+    wait_for(counted, "Frigate counting the camera")
+
+    reloads = watch_reloads(frigate_line, failures=2)
+    remove_it(home_assistant)
+
+    assert wait_for(lambda: reloads, "The reload") == [[]]
+
+
+def test_reload_should_be_one_when_a_second_camera_leaves_before_it(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant)
+    add_another_camera(home_assistant)
+    wait_for(lambda: len(counted()) == 2, "Frigate counting both")
+
+    reloads = watch_reloads(frigate_line)
+    leave(home_assistant, NAME)
+    wait_for(lambda: counted() == ["garden"], "Frigate forgetting the first")
+    leave(home_assistant, "Garden")
+
+    wait_for(lambda: reloads, "The reload")
+    # As long as a second one would take.
+    wait_for(lambda: counted() == [], "Frigate forgetting the second")
+    time.sleep(10)
+    assert reloads == [[]]
