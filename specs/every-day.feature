@@ -56,4 +56,4 @@ Feature: Every day, from the Cameras page
     And I connect Frigate to Home Assistant
     And someone who is not an administrator opens the Cameras page
     Then they see "Front door", and can turn it
-    But nothing lets them add a camera, or record it with Frigate
+    But nothing lets them add a camera, record it with Frigate, or choose what it looks for

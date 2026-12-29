@@ -85,7 +85,7 @@ Feature: Add a camera
     Then the Cameras page says what Frigate is for
     When I connect Frigate to Home Assistant
     Then the Cameras page offers to record my cameras with Frigate
-    When I accept
+    When I accept, and choose people
     Then Frigate looks for people in the small picture of "Front door"
 
   Scenario: Frigate comes after the camera changed address
