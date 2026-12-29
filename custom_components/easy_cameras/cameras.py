@@ -4,13 +4,19 @@ from collections.abc import Mapping
 from contextlib import suppress
 from typing import Any
 
+from homeassistant.components.switch import DOMAIN as SWITCH
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigSubentry,
     UnknownEntry,
 )
-from homeassistant.const import STATE_UNAVAILABLE
-from homeassistant.core import HomeAssistant
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_UNAVAILABLE,
+)
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -95,7 +101,11 @@ def best_picture(
 
 
 def label(
-    hass: HomeAssistant, data: Mapping[str, Any], name: str, **room: str | None
+    hass: HomeAssistant,
+    data: Mapping[str, Any],
+    name: str,
+    looks_for: list[str],
+    **room: str | None,
 ) -> None:
     """Give a camera we added the user's name and room."""
     if data[CONF_ONVIF_IS_OURS]:
@@ -105,50 +115,62 @@ def label(
         if entity := onvif.camera_entity(hass, data[CONF_ONVIF]):
             # Home Assistant puts the device's name before it.
             er.async_get(hass).async_update_entity(entity, name="")
-    share(hass, data, name, **room)
+    share(hass, data, name, looks_for, **room)
 
 
 def share(
-    hass: HomeAssistant, data: Mapping[str, Any], name: str, **room: str | None
+    hass: HomeAssistant,
+    data: Mapping[str, Any],
+    name: str,
+    looks_for: list[str],
+    **room: str | None,
 ) -> None:
     """Name what Frigate made for a camera, and keep a single picture."""
     if not data[CONF_FRIGATE]:
         return
-    if data[CONF_ONVIF_IS_OURS]:
-        _hide(hass, data[CONF_ONVIF], from_=None, to=er.RegistryEntryHider.INTEGRATION)
+    _show_one(hass, data, bool(looks_for))
     server = frigate.connected(hass) if data[CONF_FRIGATE_IS_OURS] else None
     if server and (device := frigate.device_id(hass, server, data[CONF_FRIGATE])):
         dr.async_get(hass).async_update_device(device, name_by_user=name, **room)
 
 
-def _show(hass: HomeAssistant, camera: ConfigSubentry) -> None:
-    """Show again a camera we hid behind Frigate's."""
-    if camera.data[CONF_ONVIF_IS_OURS]:
-        _hide(
-            hass,
-            camera.data[CONF_ONVIF],
-            from_=er.RegistryEntryHider.INTEGRATION,
-            to=None,
-        )
+def _show_one(hass: HomeAssistant, data: Mapping[str, Any], looks: bool) -> None:
+    """Show the picture Frigate gives, unless it leaves the camera alone."""
+    looks = looks or not data[CONF_FRIGATE_IS_OURS]
+    own, frigates = _pictures(hass, data)
+    _hide(hass, own, hidden=looks)
+    _hide(hass, frigates, hidden=not looks)
 
 
-def _hide(
-    hass: HomeAssistant,
-    entry_id: str,
-    from_: er.RegistryEntryHider | None,
-    to: er.RegistryEntryHider | None,
-) -> None:
-    """Hide a camera we added, or show it again, unless the user hid it."""
-    entities = er.async_get(hass)
-    entity = onvif.camera_entity(hass, entry_id)
-    if entity and entities.async_get(entity).hidden_by is from_:
-        entities.async_update_entity(entity, hidden_by=to)
+def _show_both(hass: HomeAssistant, data: Mapping[str, Any]) -> None:
+    """Show again what we hid."""
+    for picture in _pictures(hass, data):
+        _hide(hass, picture, hidden=False)
+
+
+def _pictures(
+    hass: HomeAssistant, data: Mapping[str, Any]
+) -> tuple[str | None, str | None]:
+    """Return the camera's own picture and Frigate's, where we made them."""
+    own = onvif.camera_entity(hass, data[CONF_ONVIF])
+    server = frigate.connected(hass) if data[CONF_FRIGATE_IS_OURS] else None
+    return (
+        own if data[CONF_ONVIF_IS_OURS] else None,
+        frigate.camera_entity(hass, server, data[CONF_FRIGATE]) if server else None,
+    )
+
+
+def _hide(hass: HomeAssistant, picture: str | None, *, hidden: bool) -> None:
+    """Hide a picture, or show it again, unless the user hid it."""
+    entities, ours = er.async_get(hass), er.RegistryEntryHider.INTEGRATION
+    if picture and entities.async_get(picture).hidden_by in (None, ours):
+        entities.async_update_entity(picture, hidden_by=ours if hidden else None)
 
 
 def show_again(hass: HomeAssistant, entry: ConfigEntry) -> None:
     """Show all we hid, as Home Assistant's `switch_as_x` does when it leaves."""
     for camera in entry.subentries.values():
-        _show(hass, camera)
+        _show_both(hass, camera.data)
 
 
 def name_once(hass: HomeAssistant, entry: ConfigEntry) -> None:
@@ -165,6 +187,8 @@ def name_once(hass: HomeAssistant, entry: ConfigEntry) -> None:
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
     """Remove what we added for a camera, and nothing else."""
     async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera.subentry_id}")
+    # Home Assistant would hide them again, whoever adds them back.
+    _show_both(hass, camera.data)
     if camera.data[CONF_FRIGATE_IS_OURS] and (entry := frigate.connected(hass)):
         try:
             await frigate.async_remove(hass, entry, camera.data[CONF_FRIGATE])
@@ -183,8 +207,6 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
                 },
             )
     if camera.data[CONF_ONVIF_IS_OURS]:
-        # Home Assistant would hide it again, whoever adds it back.
-        _show(hass, camera)
         await async_remove_entry(hass, camera.data[CONF_ONVIF])
 
 
@@ -194,8 +216,42 @@ async def async_remove_entry(hass: HomeAssistant, entry_id: str) -> None:
         await hass.config_entries.async_remove(entry_id)
 
 
-async def async_send_to_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Give Frigate the cameras it does not have yet."""
+async def async_look_for(
+    hass: HomeAssistant, camera: ConfigSubentry, kinds: list[str], context: Context
+) -> None:
+    """Have Frigate look for something else on a camera, or leave it alone."""
+
+    async def switch(service: str) -> None:
+        # Ours: it knows all there is to do, and says it.
+        entity = er.async_get(hass).async_get_entity_id(
+            SWITCH, DOMAIN, camera.subentry_id
+        )
+        await hass.services.async_call(
+            SWITCH, service, {ATTR_ENTITY_ID: entity}, blocking=True, context=context
+        )
+
+    if not kinds:
+        await switch(SERVICE_TURN_OFF)
+    try:
+        server, name = frigate.running(hass), camera.data[CONF_FRIGATE]
+        before = await frigate.async_watches(hass, server, name)
+        await frigate.async_look_for(hass, server, name, kinds)
+    except CannotAdd as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key=frigate.told(err.reason, "choice_not_changed"),
+            translation_placeholders={"name": camera.title},
+        ) from err
+    # One the user paused stays so.
+    if kinds and not before.looks_for:
+        await switch(SERVICE_TURN_ON)
+    _show_one(hass, camera.data, bool(kinds))
+
+
+async def async_send_to_frigate(
+    hass: HomeAssistant, entry: ConfigEntry, looks_for: list[str]
+) -> None:
+    """Give Frigate the cameras it does not have yet, and what to look for there."""
     if (server := frigate.connected(hass)) is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="no_frigate"
@@ -209,14 +265,16 @@ async def async_send_to_frigate(hass: HomeAssistant, entry: ConfigEntry) -> None
             streams = await onvif.async_streams(
                 hass, data[CONF_ONVIF], data.get(CONF_STREAMS)
             )
-            name, is_ours = await frigate.async_add(hass, server, camera.title, streams)
+            name, is_ours = await frigate.async_add(
+                hass, server, camera.title, streams, looks_for
+            )
         except CannotAdd as err:
             # The other cameras still go.
             failed = failed or (camera.title, err.reason)
             continue
         data |= {CONF_FRIGATE: name, CONF_FRIGATE_IS_OURS: is_ours}
         hass.config_entries.async_update_subentry(entry, camera, data=data)
-        share(hass, data, camera.title)
+        share(hass, data, camera.title, looks_for)
     if failed:
         name, reason = failed
         raise HomeAssistantError(

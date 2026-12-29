@@ -54,7 +54,7 @@ picture of a camera that Frigate shows, so that you see it once.
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
 - [x] Add an ONVIF camera from start to finish
 - [ ] Tapo and iCSee cameras, and hide the picture where the camera itself can
-- [x] Every day, from the Cameras page: turn the camera, last person seen, clips, recording
+- [x] Every day, from the Cameras page: turn the camera, last thing seen, clips, recording
 - [ ] V380 cameras
 - [ ] Release on the Home Assistant Marketplace
 

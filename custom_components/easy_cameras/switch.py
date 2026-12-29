@@ -12,7 +12,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import frigate
-from .const import CONF_FRIGATE, DOMAIN, CannotAdd
+from .const import CONF_FRIGATE, CONF_LOOKS_FOR, DOMAIN, CannotAdd
 
 SCAN_INTERVAL = timedelta(seconds=30)
 
@@ -58,7 +58,7 @@ class Recording(SwitchEntity):
         )
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        """Record, and say so when Frigate only half does until it restarts."""
+        """Record what the user chose, and say when Frigate must restart for all of it."""
         # Said before the rest: what was written stays, even if the rest fails.
         if started := await self._async_ask(
             frigate.async_keep, is_admin=await self._async_by_an_administrator()
@@ -91,9 +91,11 @@ class Recording(SwitchEntity):
         """Ask Frigate, where the user may have changed it, and which may restart."""
         try:
             server = frigate.running(self.hass)
-            watched, self._attr_is_on = await frigate.async_watches(
+            watch = await frigate.async_watches(
                 self.hass, server, self._camera.data[CONF_FRIGATE]
             )
+            self._attr_is_on = watch.records
+            self._attr_extra_state_attributes = {CONF_LOOKS_FOR: watch.looks_for}
             issue = ir.async_get(self.hass).async_get_issue(DOMAIN, self._restart)
             if issue and (
                 await frigate.async_started(self.hass, server) - issue.data["started"]
@@ -107,7 +109,7 @@ class Recording(SwitchEntity):
             # Frigate is back, and so is its picture.
             self._page.async_refresh()
         self._attr_available = True
-        self._page.async_watched(self._camera, watched)
+        self._page.async_watched(self._camera, watch.looks)
 
     async def _async_ask[T](self, ask: Callable[..., Awaitable[T]], **how: bool) -> T:
         try:

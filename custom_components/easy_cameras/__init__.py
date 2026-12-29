@@ -20,6 +20,7 @@ from homeassistant.helpers.issue_registry import (
 )
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
+import probatio
 
 from . import page
 from .cameras import (
@@ -29,7 +30,7 @@ from .cameras import (
     show_again,
     undescribed,
 )
-from .const import DOMAIN
+from .const import CONF_LOOKS_FOR, DOMAIN
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR, Platform.SWITCH]
@@ -59,9 +60,21 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="not_running"
             )
-        await async_send_to_frigate(hass, entries[0])
+        await async_send_to_frigate(hass, entries[0], call.data[CONF_LOOKS_FOR])
 
-    async_register_admin_service(hass, DOMAIN, "send_to_frigate", send_to_frigate)
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        "send_to_frigate",
+        send_to_frigate,
+        probatio.Schema(
+            {
+                probatio.Optional(CONF_LOOKS_FOR, default=[]): probatio.All(
+                    cv.ensure_list, [cv.string]
+                )
+            }
+        ),
+    )
     return True
 
 

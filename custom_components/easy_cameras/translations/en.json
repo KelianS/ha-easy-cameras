@@ -5,14 +5,19 @@
     "clips": "Clips",
     "off": "Does not answer. Is it switched on, and on the network?",
     "frigate": "Record and detect",
-    "frigate_help": "Frigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will have Frigate record your cameras.",
+    "frigate_help": "Frigate records your cameras when it sees what you choose: people, animals, cars. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will have Frigate record your cameras.",
     "last_person": "Last person",
     "page": "All your cameras on one page",
     "recording": "Recording",
     "not_recorded": "Not recorded",
     "seen": "Seen",
     "send_to_frigate": "Record my cameras with Frigate",
-    "silent": "Does not answer"
+    "silent": "Does not answer",
+    "looks_for": "What should Frigate look for?",
+    "looks_for_help": "Frigate records only when it sees what you tick. Tick nothing, and it leaves the camera alone.",
+    "looks_for_others": "Something else",
+    "cancel": "Cancel",
+    "save": "Save"
   },
   "config": {
     "step": {
@@ -82,6 +87,18 @@
             "other": "No, pick another one"
           }
         },
+        "looks_for": {
+          "title": "What should Frigate look for?",
+          "description": "Frigate records the camera {name} only when it sees what you tick. Tick nothing, and it leaves the camera alone. You can change your mind later, in the camera's view.",
+          "data": {
+            "everyday": "Look for",
+            "others": "Something else"
+          }
+        },
+        "frigate_had_it": {
+          "title": "Frigate already has this camera",
+          "description": "Easy Cameras changes nothing of what you set there. To choose what Frigate looks for, open Frigate: Settings, Camera configuration, Objects."
+        },
         "frigate_account": {
           "title": "Sign in to Frigate",
           "description": "Use the account you open Frigate with. It must be an administrator's.",
@@ -128,8 +145,8 @@
   },
   "entity": {
     "sensor": {
-      "last_person": {
-        "name": "{name} Last person"
+      "last_seen": {
+        "name": "{name} Last detection"
       },
       "page_changes": {
         "name": "Changes of the Cameras page"
@@ -137,7 +154,12 @@
     },
     "switch": {
       "recording": {
-        "name": "{name} Recording"
+        "name": "{name} Recording",
+        "state_attributes": {
+          "looks_for": {
+            "name": "Looks for"
+          }
+        }
       }
     }
   },
@@ -148,7 +170,7 @@
     },
     "restart_frigate": {
       "title": "Restart Frigate for the camera {name}",
-      "description": "Frigate now records the camera {name}. It will keep photos and clips of the people it sees only after it restarts."
+      "description": "Frigate now records the camera {name}. It will keep photos and clips of what it sees only after it restarts."
     },
     "still_in_frigate": {
       "title": "Frigate still has the camera {name}",
@@ -182,6 +204,17 @@
       "options": {
         "not_listed": "My camera is not in the list"
       }
+    },
+    "kind": {
+      "options": {
+        "person": "People",
+        "car": "Cars",
+        "cat": "Cats",
+        "dog": "Dogs",
+        "bird": "Birds",
+        "bicycle": "Bicycles",
+        "motorcycle": "Motorcycles"
+      }
     }
   },
   "exceptions": {
@@ -208,18 +241,45 @@
     },
     "not_administrator": {
       "message": "Frigate must first be set to record the camera {name}. Ask an administrator of Home Assistant to switch the recording on once."
+    },
+    "nothing_chosen": {
+      "message": "Choose first what Frigate should look for with the camera {name}: open it from the Cameras page."
+    },
+    "unknown_kind": {
+      "message": "Frigate does not know something it was asked to look for. Pick from the list."
+    },
+    "kinds_not_read": {
+      "message": "Frigate did not say what it can look for. Is Frigate running?"
+    },
+    "choice_not_changed": {
+      "message": "Frigate did not change what it looks for with the camera {name}. Is Frigate running?"
+    },
+    "frigate_had_it": {
+      "message": "Frigate already had the camera {name}: change what it looks for in Frigate."
     }
   },
   "services": {
     "send_to_frigate": {
       "name": "Record my cameras with Frigate",
-      "description": "Gives Frigate the cameras it does not have yet, to record them and detect people."
+      "description": "Gives Frigate the cameras it does not have yet, to record them when it sees what you choose.",
+      "fields": {
+        "looks_for": {
+          "name": "What to look for",
+          "description": "With nothing chosen, Frigate has the cameras and leaves them alone."
+        }
+      }
     }
   },
   "triggers": {
-    "person_seen": {
-      "name": "A person is seen",
-      "description": "Starts when Frigate sees a person on a camera you pick."
+    "something_seen": {
+      "name": "Something is seen",
+      "description": "Starts when Frigate sees something on the camera you pick.",
+      "fields": {
+        "kinds": {
+          "name": "What",
+          "description": "With nothing chosen, anything that Frigate looks for there."
+        }
+      }
     }
   }
 }

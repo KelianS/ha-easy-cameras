@@ -56,6 +56,8 @@ from .discovery import (
 
 CONF_AREA_ID = "area_id"
 CONF_CAMERA = "camera"
+CONF_EVERYDAY = "everyday"
+CONF_OTHERS = "others"
 CONF_WITHOUT_FRIGATE = "without_frigate"
 NOT_LISTED = "not_listed"
 
@@ -166,13 +168,15 @@ class CameraFlow(ConfigSubentryFlow):
     _answers: dict[str, Any]
     _described: dict[str, Any]
     _entry: ConfigEntry
+    _streams: list[str]
     _entry_is_ours = False
     _closed = False
     kept_out = "frigate_account"
 
     def __init__(self) -> None:
-        """Start with nothing found."""
+        """Start with nothing found, and nothing to look for."""
         self._found: list[FoundCamera] = []
+        self._chosen: dict[str, list[str]] = {}
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -319,29 +323,76 @@ class CameraFlow(ConfigSubentryFlow):
     async def async_step_finish(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Give the camera to Frigate too, when there is one."""
+        """Ask what Frigate should look for, when there is one."""
         if (server := frigate.connected(self.hass)) is None:
             return self._finish()
         try:
+            self._streams = await onvif.async_streams(
+                self.hass, self._entry.entry_id, self._described.get(CONF_STREAMS)
+            )
+            kinds = await frigate.async_kinds(self.hass, server, self._streams[0])
+        except CannotAdd as err:
+            return await self._async_not_taken(err)
+        if kinds is None:
+            return self.async_show_form(step_id="frigate_had_it")
+        everyday = [kind for kind in kinds if kind in frigate.EVERYDAY]
+        others = [kind for kind in kinds if kind not in everyday]
+        choices = probatio.Schema(
+            {
+                probatio.Optional(field, default=[]): SelectSelector(
+                    SelectSelectorConfig(
+                        options=options,
+                        multiple=True,
+                        mode=mode,
+                        translation_key="kind",
+                    )
+                )
+                for field, options, mode in (
+                    (CONF_EVERYDAY, everyday, SelectSelectorMode.LIST),
+                    (CONF_OTHERS, others, SelectSelectorMode.DROPDOWN),
+                )
+            }
+        )
+        return self.async_show_form(
+            step_id="looks_for",
+            data_schema=self.add_suggested_values_to_schema(choices, self._chosen),
+            description_placeholders={"name": self._answers[CONF_NAME]},
+        )
+
+    async def async_step_frigate_had_it(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Say that what Frigate already does with the camera stays."""
+        return await self._async_give({})
+
+    async def async_step_looks_for(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Give the camera to Frigate, with what to look for."""
+        return await self._async_give(user_input or {})
+
+    async def _async_give(self, chosen: dict[str, list[str]]) -> SubentryFlowResult:
+        self._chosen = chosen
+        looks_for = [kind for kinds in chosen.values() for kind in kinds]
+        try:
+            server = frigate.running(self.hass)
             camera, is_ours = await frigate.async_add(
-                self.hass,
-                server,
-                self._answers[CONF_NAME],
-                await onvif.async_streams(
-                    self.hass, self._entry.entry_id, self._described.get(CONF_STREAMS)
-                ),
+                self.hass, server, self._answers[CONF_NAME], self._streams, looks_for
             )
         except CannotAdd as err:
-            if err.reason in (*frigate.KEPT_OUT, frigate.BEHIND_ANOTHER):
-                self.kept_out = err.reason
-                return await self.async_step_frigate_account()
-            return await self.async_step_frigate_failed()
+            return await self._async_not_taken(err)
         if self._closed:
             if is_ours:
                 with suppress(CannotAdd):
                     await frigate.async_remove(self.hass, server, camera)
             return await self.async_step_frigate_failed()
-        return self._finish(camera, is_ours)
+        return self._finish(camera, is_ours, looks_for)
+
+    async def _async_not_taken(self, err: CannotAdd) -> SubentryFlowResult:
+        if err.reason in (*frigate.KEPT_OUT, frigate.BEHIND_ANOTHER):
+            self.kept_out = err.reason
+            return await self.async_step_frigate_account()
+        return await self.async_step_frigate_failed()
 
     async def async_step_frigate_account(
         self, user_input: dict[str, Any] | None = None
@@ -380,7 +431,10 @@ class CameraFlow(ConfigSubentryFlow):
         return self._finish()
 
     def _finish(
-        self, frigate_camera: str | None = None, frigate_is_ours: bool = False
+        self,
+        frigate_camera: str | None = None,
+        frigate_is_ours: bool = False,
+        looks_for: list[str] | None = None,
     ) -> SubentryFlowResult:
         data = {
             CONF_ONVIF: self._entry.entry_id,
@@ -389,7 +443,8 @@ class CameraFlow(ConfigSubentryFlow):
             CONF_FRIGATE_IS_OURS: frigate_is_ours,
         } | self._described
         name = self._answers[CONF_NAME]
-        cameras.label(self.hass, data, name, area_id=self._answers.get(CONF_AREA_ID))
+        area = self._answers.get(CONF_AREA_ID)
+        cameras.label(self.hass, data, name, looks_for or [], area_id=area)
         self._entry_is_ours = False  # Confirmed: closing the dialog keeps it.
         opened = page.async_was_opened(self.hass)
         return self.async_create_entry(

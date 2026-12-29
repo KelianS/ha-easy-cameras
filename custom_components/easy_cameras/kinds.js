@@ -1,0 +1,130 @@
+// Asks what Frigate should look for: on one camera, or on those it does not have yet.
+// Opened by any of Home Assistant's cards:
+//
+//   tap_action: { action: fire-dom-event, easy_cameras: { looks_for: switch.a } }
+//
+// Without a switch, it is about the cameras Frigate does not have yet.
+
+const DOMAIN = "easy_cameras";
+
+const STYLE = `
+  dialog {
+    box-sizing: border-box; width: min(420px, 100vw - 32px);
+    max-height: calc(100dvh - 32px); padding: 24px; overflow: auto;
+    border: 0; border-radius: 24px; font: inherit;
+    color: var(--primary-text-color);
+    background: var(--ha-card-background, var(--card-background-color, #fff));
+  }
+  ::backdrop { background: rgb(0 0 0 / .5) }
+  h2 { margin: 0; font-size: 1.4em; font-weight: 400 }
+  p { margin: 12px 0; line-height: 1.5; color: var(--secondary-text-color) }
+  [role=alert] { color: var(--error-color); margin: 0 }
+  label, summary {
+    display: flex; align-items: center; gap: 16px; min-height: 44px;
+    cursor: pointer;
+  }
+  summary { color: var(--primary-color); font-weight: 500 }
+  input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color) }
+  div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px }
+  button {
+    font: inherit; font-weight: 500; min-height: 44px; padding: 0 20px;
+    border: 0; border-radius: 22px; cursor: pointer;
+    color: var(--primary-color); background: none;
+  }
+  [type=submit] {
+    color: var(--text-primary-color, #fff); background: var(--primary-color);
+  }
+  :disabled { opacity: .5 }
+  :focus-visible { outline: 2px solid var(--primary-color); outline-offset: 2px }
+`;
+
+const make = (tag, properties = {}, ...inside) => {
+  const element = Object.assign(document.createElement(tag), properties);
+  element.append(...inside);
+  return element;
+};
+
+async function ask(hass, entity) {
+  const [words, names, errors, known] = await Promise.all([
+    hass.loadBackendTranslation("common", DOMAIN),
+    hass.loadBackendTranslation("selector", DOMAIN),
+    hass.loadBackendTranslation("exceptions", DOMAIN),
+    hass
+      .callWS({ type: `${DOMAIN}/kinds`, entity })
+      .catch((error) => ({ error })),
+  ]);
+  const word = (key) => words(`component.${DOMAIN}.common.${key}`);
+  const why = ({ translation_key, translation_placeholders, message }) =>
+    errors(
+      `component.${DOMAIN}.exceptions.${translation_key}.message`,
+      translation_placeholders,
+    ) || message;
+  const choice = (value) =>
+    make(
+      "label",
+      {},
+      make("input", {
+        type: "checkbox",
+        value,
+        checked: known.chosen.includes(value),
+      }),
+      names(`component.${DOMAIN}.selector.kind.options.${value}`) ||
+        value.replaceAll("_", " "),
+    );
+
+  const alert = make("p", { role: "alert" });
+  const cancel = make("button", {
+    type: "button",
+    textContent: word("cancel"),
+    onclick: () => dialog.close(),
+  });
+  const save = make("button", { type: "submit", textContent: word("save") });
+  const form = make("form", {}, make("h2", { textContent: word("looks_for") }));
+  if (known.error) alert.textContent = why(known.error);
+  else
+    form.append(
+      make("p", { textContent: word("looks_for_help") }),
+      ...known.everyday.map(choice),
+      make(
+        "details",
+        { open: known.others.some((kind) => known.chosen.includes(kind)) },
+        make("summary", { textContent: word("looks_for_others") }),
+        ...known.others.map(choice),
+      ),
+    );
+  form.append(alert, make("div", {}, cancel, ...(known.error ? [] : [save])));
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const ticked = [...form.querySelectorAll("input:checked")];
+    save.disabled = true;
+    alert.textContent = "";
+    try {
+      await hass.callWS({
+        type: `${DOMAIN}/look_for`,
+        entity,
+        kinds: ticked.map(({ value }) => value),
+      });
+      dialog.close();
+    } catch (error) {
+      alert.textContent = why(error);
+      save.disabled = false;
+    }
+  });
+
+  const dialog = make("dialog", { ariaLabel: word("looks_for") }, form);
+  const host = make("div");
+  host.attachShadow({ mode: "open" });
+  host.shadowRoot.append(make("style", { textContent: STYLE }), dialog);
+  dialog.addEventListener("close", () => host.remove());
+  document.body.append(host);
+  dialog.showModal();
+}
+
+window.addEventListener("ll-custom", (event) => {
+  const { [DOMAIN]: about } = event.detail;
+  if (!about) return;
+  // The card that was pressed knows Home Assistant.
+  const { hass } = event.composedPath().find((element) => element.hass);
+  ask(hass, about.looks_for);
+});

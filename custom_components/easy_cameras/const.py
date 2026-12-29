@@ -15,6 +15,9 @@ CONF_FRIGATE_IS_OURS = "frigate_is_ours"
 CONF_STREAMS = "streams"
 CONF_CAN_TURN = "can_turn"
 
+# What the user asks Frigate to look for, in Frigate's own names.
+CONF_LOOKS_FOR = "looks_for"
+
 # What Easy Cameras itself holds: how to sign in to a Frigate that asks for it.
 CONF_FRIGATE_ACCOUNT = "frigate_account"
 
