@@ -104,7 +104,7 @@ const STYLE = `
     display: grid; place-content: center; justify-items: center; gap: 12px;
     box-sizing: border-box; padding: 24px; text-align: center; line-height: 1.4;
   }
-  .say .pill { background: rgb(255 255 255 / .16) }
+  .say .pill { order: 1; background: rgb(255 255 255 / .16) }
 
   .tabs {
     position: sticky; z-index: 1;
