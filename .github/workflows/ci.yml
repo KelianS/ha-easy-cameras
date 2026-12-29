@@ -42,6 +42,8 @@ jobs:
     name: Screens
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      COMPOSE_FILE: bench/compose.yml:bench/screens.yml
     permissions:
       contents: write # The pictures, on the branch "screens".
       pull-requests: write # The comment that shows the screens a pull request changes.
