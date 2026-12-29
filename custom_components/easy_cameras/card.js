@@ -647,13 +647,15 @@ class Camera extends HTMLElement {
       this.switch.disabled = !isThere(recording);
     }
     this.note.hidden = !picture || state(recording) !== "off";
-    const kinds = this._hass.states[recording]?.attributes.looks_for ?? [];
-    if (this.kinds)
+    // While Frigate does not answer, what it looked for stays.
+    const kinds = this._hass.states[recording]?.attributes.looks_for;
+    if (kinds) {
       this.kinds.textContent =
         kinds.map(this.kind).join(", ") || this.word("looks_for_nothing");
-    this.note.textContent = this.word(
-      kinds.length ? "recording_off" : "nothing_looked_for",
-    );
+      this.note.textContent = this.word(
+        kinds.length ? "recording_off" : "nothing_looked_for",
+      );
+    }
     if (picture !== this.picture) {
       // From Frigate's picture to the camera's own, one looks at the same place.
       const isSamePlace = this.picture && picture;
