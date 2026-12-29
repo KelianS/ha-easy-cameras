@@ -34,6 +34,7 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
     TextSelectorType,
 )
+from homeassistant.helpers.translation import async_get_translations
 import probatio
 
 from . import cameras, frigate, onvif, page
@@ -100,6 +101,13 @@ async def _async_sign_in_to_frigate(
                 entry, data=entry.data | {CONF_FRIGATE_ACCOUNT: typed}
             )
             return None
+    # What is known before anything is typed is no mistake of the user's.
+    why = ""
+    if is_news := typed is None and flow.kept_out != "frigate_refused":
+        texts = await async_get_translations(
+            flow.hass, flow.hass.config.language, "config", {DOMAIN}
+        )
+        why = texts[f"component.{DOMAIN}.config.error.{flow.kept_out}"]
     # With all but the password of the last one.
     known = dict(typed or entry.data.get(CONF_FRIGATE_ACCOUNT, {}))
     known.pop(CONF_PASSWORD, None)
@@ -108,7 +116,8 @@ async def _async_sign_in_to_frigate(
         data_schema=flow.add_suggested_values_to_schema(
             probatio.Schema(FRIGATE_ACCOUNT | way_out), known
         ),
-        errors={"base": flow.kept_out},
+        description_placeholders={"why": why},
+        errors=None if is_news else {"base": flow.kept_out},
     )
 
 

@@ -1034,13 +1034,11 @@ def frigate_is_behind_another_sign_in(
 
 @then("I am told that Easy Cameras cannot pass that sign-in")
 def told_of_the_other_sign_in(home_assistant: HomeAssistant, dialog: Dialog) -> None:
-    [reason] = dialog.screen["errors"].values()
-    assert home_assistant.texts("config_subentries")[f"camera.error.{reason}"] == (
-        "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
-    )
+    why = "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
+    assert said_before_typing(home_assistant, dialog) == why
     # Whatever is typed, it is not the account that is wrong.
     type_frigates_account(dialog)
-    assert list(dialog.screen["errors"].values()) == [reason]
+    assert refused_with(home_assistant, dialog) == why
     assert frigate_cameras() == {}
 
 
@@ -1063,26 +1061,41 @@ def asked_for_frigates_account(home_assistant: HomeAssistant, dialog: Dialog) ->
     assert asked == ["username", "password", "verify_ssl", "without_frigate"]
     texts = home_assistant.texts("config_subentries")
     assert texts["camera.step.frigate_account.title"] == "Sign in to Frigate"
+    assert said_before_typing(home_assistant, dialog)
     # Nothing that Frigate's integration signed in with was borrowed.
     assert frigate_cameras() == {}
 
 
+def said_before_typing(home_assistant: HomeAssistant, dialog: Dialog) -> str:
+    """Return why the account is asked, which is not said as a mistake of the user."""
+    assert not dialog.screen["errors"]
+    where = f"camera.step.{dialog.screen['step_id']}.description"
+    assert home_assistant.texts("config_subentries")[where].startswith("{why}\n\n")
+    return dialog.screen["description_placeholders"]["why"]
+
+
+def refused_with(home_assistant: HomeAssistant, dialog: Dialog) -> str:
+    """Return what is said in red once an account was typed."""
+    [reason] = dialog.screen["errors"].values()
+    assert dialog.screen["description_placeholders"] == {"why": ""}
+    return home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+
+
 @then("I am told that its certificate is not trusted")
 def told_of_the_certificate(home_assistant: HomeAssistant, dialog: Dialog) -> None:
-    [reason] = dialog.screen["errors"].values()
-    told = home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+    told = said_before_typing(home_assistant, dialog)
     assert told.startswith("Home Assistant does not trust Frigate's certificate.")
-    assert "untick" in told
+    assert told.endswith("switch off the check of the certificate.")
     # And again to who only types the account.
     dialog.answer(**FRIGATE_ACCOUNT)
-    assert list(dialog.screen["errors"].values()) == [reason]
+    assert refused_with(home_assistant, dialog) == told
 
 
 def type_frigates_account(dialog: Dialog, **account: str) -> None:
     dialog.answer(**FRIGATE_ACCOUNT | account, verify_ssl=False)
 
 
-@when("I type it, and untick the check of the certificate")
+@when("I type it, and switch off the check of the certificate")
 def type_it(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     type_frigates_account(dialog)
     assert dialog.screen["type"] == "create_entry", dialog.screen
@@ -1098,7 +1111,7 @@ def nothing_left_to_ask(home_assistant: HomeAssistant) -> None:
     ] == []
 
 
-@when("I type a wrong one, and untick the check of the certificate")
+@when("I type a wrong one, and switch off the check of the certificate")
 def type_a_wrong_one(dialog: Dialog) -> None:
     type_frigates_account(dialog, password="wrong")
 
@@ -1106,8 +1119,7 @@ def type_a_wrong_one(dialog: Dialog) -> None:
 @then("I am told that Frigate refused the account")
 def told_that_frigate_refused(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     assert dialog.screen["step_id"] == "frigate_account"
-    [reason] = dialog.screen["errors"].values()
-    told = home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+    told = refused_with(home_assistant, dialog)
     assert told.startswith("Frigate refused this account.")
     assert frigate_cameras() == {}
 

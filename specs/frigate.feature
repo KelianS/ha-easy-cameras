@@ -34,7 +34,7 @@ Feature: Frigate, for those who use it
     When I add the camera "Front door"
     Then I am asked for Frigate's account
     And I am told that its certificate is not trusted
-    When I type it, and untick the check of the certificate
+    When I type it, and switch off the check of the certificate
     Then Frigate looks for people in the small picture of "Front door"
 
   Scenario: Go on without Frigate's account
@@ -47,7 +47,7 @@ Feature: Frigate, for those who use it
   Scenario: A wrong account for Frigate
     Given Frigate asks for an account
     When I add the camera "Front door"
-    And I type a wrong one, and untick the check of the certificate
+    And I type a wrong one, and switch off the check of the certificate
     Then I am told that Frigate refused the account
 
   Scenario: Frigate behind another sign-in

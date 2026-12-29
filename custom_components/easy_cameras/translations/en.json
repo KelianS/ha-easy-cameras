@@ -18,7 +18,7 @@
       },
       "frigate_account": {
         "title": "Sign in to Frigate",
-        "description": "Use the account you open Frigate with. It must be an administrator's.",
+        "description": "{why}\n\nUse the account you open Frigate with. It must be an administrator's.",
         "data": {
           "username": "Username",
           "password": "Password",
@@ -29,7 +29,7 @@
     "error": {
       "frigate": "Frigate does not answer. Is Frigate running?",
       "frigate_account": "Frigate asks for an account.",
-      "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: untick the check below.",
+      "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.",
       "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
       "frigate_behind_another": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
     },
@@ -80,7 +80,7 @@
         },
         "frigate_account": {
           "title": "Sign in to Frigate",
-          "description": "Use the account you open Frigate with. It must be an administrator's.",
+          "description": "{why}\n\nUse the account you open Frigate with. It must be an administrator's.",
           "data": {
             "username": "Username",
             "password": "Password",
@@ -108,7 +108,7 @@
         "unexpected": "Home Assistant's ONVIF integration answered something unexpected. The camera was not added.",
         "onvif_error": "Home Assistant's ONVIF integration cannot read what this camera answers. Easy Cameras cannot add it yet.",
         "frigate_account": "Frigate asks for an account.",
-        "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: untick the check below.",
+        "frigate_certificate": "Home Assistant does not trust Frigate's certificate. That is usual when Frigate made it itself: switch off the check of the certificate.",
         "frigate_refused": "Frigate refused this account. Check the username and the password, and that it is an administrator's.",
         "frigate": "Frigate does not answer. Is Frigate running?",
         "frigate_behind_another": "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
