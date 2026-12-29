@@ -1,0 +1,20 @@
+# On top of compose.yml, for the pictures that are published: a camera shows a real scene in
+# place of its test pattern. Every frame is the same, on any machine: two runs give the same
+# pictures.
+services:
+  camera:
+    volumes:
+      - ./camera/scenes/front-door.jpg:/scene.jpg:ro
+    entrypoint: &scene
+      - sh
+      - -c
+      - >-
+        sed -E
+        -e 's#testsrc2=size=([0-9]+)x([0-9]+):rate=([0-9]+)#movie=/scene.jpg,loop=-1:1,setpts=N/\3/TB,scale=\1:\2:force_original_aspect_ratio=increase,crop=\1:\2#'
+        -e 's# -g # -threads 1 -qp 23 -i_qfactor 0.5 -g #'
+        /mediamtx.yml > /scene.yml && exec /mediamtx /scene.yml
+
+  v380:
+    volumes:
+      - ./camera/scenes/garage.jpg:/scene.jpg:ro
+    entrypoint: *scene
