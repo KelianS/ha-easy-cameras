@@ -9,7 +9,6 @@ from http import HTTPStatus
 import logging
 import re
 from typing import Any
-from urllib.parse import quote
 
 from aiohttp import (
     ClientConnectorCertificateError,
@@ -296,6 +295,15 @@ def person_entity(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str |
     )
 
 
+def occupancy_sensor(
+    hass: HomeAssistant, entry: ConfigEntry, camera: str
+) -> str | None:
+    """Return what says that a camera sees something, whatever it is."""
+    return _entity(
+        hass, "binary_sensor", f"{entry.entry_id}:occupancy_sensor:{camera}_all"
+    )
+
+
 def person_sensor(hass: HomeAssistant, picture: str) -> str | None:
     """Return what says that a camera sees a person, from Frigate's picture of it.
 
@@ -325,15 +333,14 @@ def _entity(hass: HomeAssistant, kind: str, name: str) -> str | None:
 
 
 def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
-    """Return where Home Assistant lists the clips Frigate keeps of a camera."""
+    """Return where Home Assistant's media lists the clips Frigate keeps of a camera."""
     server = _line(hass).clips_under
     if entry.state is not ConfigEntryState.LOADED or server is None:
         return None
     # Frigate's integration reads there a name, two dates, then the camera.
-    media = (
+    return (
         f"media-source://{FRIGATE}/{server}/event-search/clips/.{camera}///{camera}//"
     )
-    return "/media-browser/browser/" + quote(f"video,{media}", safe="")
 
 
 def device_id(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:

@@ -3,7 +3,7 @@
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
@@ -17,13 +17,15 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
-from . import frigate, onvif
+from . import card, frigate, onvif
 from .cameras import best_picture
 from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
 
-# What Home Assistant's pages load to offer ours among the dashboards.
-SCRIPT = Path(__file__).parent / "page.js"
-ADDRESS = f"/{DOMAIN}/{SCRIPT.name}"
+# What Home Assistant's pages load, and what each says of itself where Home Assistant
+# lists it: this page among the dashboards, one camera among the cards.
+SCRIPTS = {"page.js": "page", "card.js": "card"}
+
+HERE = Path(__file__).parent
 
 CHANGED = f"{DOMAIN}_page_changed"
 
@@ -49,10 +51,12 @@ TURNS = (("pan", "LEFT"), ("tilt", "UP"), ("tilt", "DOWN"), ("pan", "RIGHT"))
 class CamerasPage:
     """Made again from the cameras each time it is shown, never stored."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, script: str) -> None:
-        """Keep what the page is made from, and the address of its script."""
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, scripts: list[str]
+    ) -> None:
+        """Keep what the page is made from, and the addresses of our scripts."""
         self.hass = hass
-        self.script = script
+        self.scripts = scripts
         self._entry = entry
         self._unwatched: set[str] = set()
 
@@ -258,7 +262,11 @@ class CamerasPage:
                 _button(
                     texts["clips"],
                     "mdi:filmstrip",
-                    {"action": "navigate", "navigation_path": clips},
+                    {
+                        "action": "navigate",
+                        "navigation_path": "/media-browser/browser/"
+                        + quote(f"video,{clips}", safe=""),
+                    },
                 )
             )
         return kept
@@ -280,11 +288,15 @@ PAGE: HassKey[CamerasPage] = HassKey(f"{DOMAIN}_page")
 
 
 async def async_setup(hass: HomeAssistant) -> None:
-    """Serve the script of the page, and answer it."""
+    """Serve our scripts, and answer them."""
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(ADDRESS, str(SCRIPT), cache_headers=True)]
+        [
+            StaticPathConfig(f"/{DOMAIN}/{script}", str(HERE / script), True)
+            for script in SCRIPTS
+        ]
     )
     websocket_api.async_register_command(hass, _async_open)
+    card.async_setup(hass)
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/page"})
@@ -313,17 +325,21 @@ async def _async_open(
 async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
     """Offer the page among the dashboards that Home Assistant can add."""
     texts = await _async_texts(hass)
-    script = await hass.async_add_executor_job(SCRIPT.read_bytes)
-    # Another address for another script: browsers keep the one they have.
-    about = {
-        "title": texts["cameras"],
-        "description": texts["page"],
-        "v": sha256(script).hexdigest()[:8],
-    }
+    addresses = []
+    for script, description in SCRIPTS.items():
+        content = await hass.async_add_executor_job((HERE / script).read_bytes)
+        # Another address for another script: browsers keep the one they have.
+        about = {
+            "title": texts["cameras"],
+            "description": texts[description],
+            "v": sha256(content).hexdigest()[:8],
+        }
+        addresses.append(f"/{DOMAIN}/{script}?{urlencode(about)}")
     async_withdraw(hass)
-    page = CamerasPage(hass, entry, f"{ADDRESS}?{urlencode(about)}")
+    page = CamerasPage(hass, entry, addresses)
     hass.data[PAGE] = page
-    add_extra_js_url(hass, page.script)
+    for address in page.scripts:
+        add_extra_js_url(hass, address)
     return page
 
 
@@ -331,7 +347,8 @@ async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
 def async_withdraw(hass: HomeAssistant) -> None:
     """Offer the page no longer. A dashboard already made of it is the user's."""
     if page := hass.data.pop(PAGE, None):
-        remove_extra_js_url(hass, page.script)
+        for address in page.scripts:
+            remove_extra_js_url(hass, address)
 
 
 @callback

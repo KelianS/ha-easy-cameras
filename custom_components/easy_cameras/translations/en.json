@@ -7,8 +7,45 @@
     "frigate": "### Record and detect\nFrigate records your cameras and recognises people. It is free, and you can do without it.\n\n1. [Install Frigate]({install}).\n2. [Connect it to Home Assistant]({connect}).\n3. Come back here: a button will send your cameras to Frigate.",
     "last_person": "Last person",
     "page": "All your cameras on one page",
-    "recording": "Recording",
-    "send_to_frigate": "Send my cameras to Frigate"
+    "recording": "Record and detect",
+    "send_to_frigate": "Send my cameras to Frigate",
+    "controls": "Controls",
+    "detections": "Detections",
+    "turn": "Turn the camera",
+    "turn_left": "Turn left",
+    "turn_right": "Turn right",
+    "turn_up": "Turn up",
+    "turn_down": "Turn down",
+    "sound": "Listen to the camera",
+    "full": "Full screen",
+    "whole": "Back to the whole picture",
+    "card": "A camera: live, to turn, and what was seen",
+    "controls_back": "The controls come back when the camera answers again.",
+    "recording_off": "Recording is off: nothing new comes here.",
+    "nothing_seen": "This camera has not seen anything yet.",
+    "not_read": "The detections could not be read. Is Frigate running?",
+    "all": "All its videos",
+    "sure": "{score}% sure",
+    "not_here": "This browser does not play these videos.",
+    "no_clip": "Frigate does not have this video, or not any more.",
+    "elsewhere": "Open its videos in Media",
+    "unknown": "Home Assistant has no camera {entity}.",
+    "offer_none": "This camera is not recorded. With Frigate, you would watch here what it saw.",
+    "offer_send": "This camera is not recorded. With Frigate, you would watch here what it saw.",
+    "offer_connect": "This camera is not recorded. With Frigate, which is free, you would watch here what it saw. The Cameras page says how to install it.",
+    "seen_person": "Person",
+    "seen_dog": "Dog",
+    "seen_cat": "Cat",
+    "seen_bird": "Bird",
+    "seen_horse": "Horse",
+    "seen_cow": "Cow",
+    "seen_sheep": "Sheep",
+    "seen_car": "Car",
+    "seen_motorcycle": "Motorcycle",
+    "seen_bicycle": "Bicycle",
+    "seen_bus": "Bus",
+    "seen_truck": "Truck",
+    "seen_package": "Package"
   },
   "config": {
     "step": {
@@ -133,7 +170,7 @@
     },
     "switch": {
       "recording": {
-        "name": "{name} Recording"
+        "name": "{name} Record and detect"
       }
     }
   },
