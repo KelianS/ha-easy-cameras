@@ -51,7 +51,7 @@
           }
         },
         "check": {
-          "title": "Est-ce la vraie caméra ?",
+          "title": "Est-ce la bonne caméra ?",
           "description": "![]({picture})",
           "menu_options": {
             "finish": "Oui, l'ajouter",
