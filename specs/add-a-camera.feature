@@ -78,13 +78,13 @@ Feature: Add a camera
   Scenario: Switched off
     When I add the camera "Front door"
     And I switch the camera off
-    Then the Cameras page says that "Front door" does not answer
+    Then the Cameras page says that "Front door" does not answer, in place of its picture
 
   Scenario: Frigate comes later
     When I add the camera "Front door"
     Then the Cameras page says what Frigate is for
     When I connect Frigate to Home Assistant
-    Then the Cameras page offers to send my cameras to Frigate
+    Then the Cameras page offers to record my cameras with Frigate
     When I accept
     Then Frigate looks for people in the small picture of "Front door"
 
@@ -92,5 +92,5 @@ Feature: Add a camera
     When I add the camera "Front door"
     And I give Home Assistant the new address of the camera
     And I connect Frigate to Home Assistant
-    And I send my cameras to Frigate
+    And I record my cameras with Frigate
     Then Frigate looks for "Front door" at that address

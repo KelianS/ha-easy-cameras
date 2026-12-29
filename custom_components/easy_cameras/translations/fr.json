@@ -2,13 +2,51 @@
   "common": {
     "add": "Ajouter une caméra",
     "cameras": "Caméras",
-    "clips": "Vidéos",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
-    "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
-    "last_person": "Dernière personne",
+    "frigate": "Enregistrer et détecter",
+    "frigate_help": "Frigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton fera enregistrer vos caméras par Frigate.",
     "page": "Toutes vos caméras sur une page",
-    "recording": "Enregistrement",
-    "send_to_frigate": "Envoyer mes caméras à Frigate"
+    "recording": "Enregistrer et détecter",
+    "send_to_frigate": "Enregistrer mes caméras avec Frigate",
+    "controls": "Contrôles",
+    "detections": "Détections",
+    "turn": "Tourner la caméra",
+    "turn_left": "Tourner à gauche",
+    "turn_right": "Tourner à droite",
+    "turn_up": "Tourner vers le haut",
+    "turn_down": "Tourner vers le bas",
+    "sound": "Écouter la caméra",
+    "full": "Plein écran",
+    "whole": "Revenir à l'image entière",
+    "card": "Une caméra : en direct, à orienter, et ce qui a été vu",
+    "controls_back": "Les contrôles reviennent quand la caméra répond de nouveau.",
+    "recording_off": "L'enregistrement est arrêté : rien de nouveau n'arrive ici.",
+    "nothing_seen": "Rien n'a encore été vu par cette caméra.",
+    "not_read": "Les détections n'ont pas pu être lues. Frigate tourne-t-il ?",
+    "all": "Toutes ses vidéos",
+    "sure": "sûr à {score} %",
+    "not_here": "Ce navigateur ne lit pas ces vidéos.",
+    "no_clip": "Frigate n'a pas, ou plus, cette vidéo.",
+    "elsewhere": "Ouvrir ses vidéos dans Médias",
+    "unknown": "Home Assistant n'a pas de caméra {entity}.",
+    "offer": "Cette caméra n'est pas enregistrée. Avec Frigate, vous reverriez ici, en vidéo, ce qu'elle a vu.",
+    "offer_connect": "Cette caméra n'est pas enregistrée. Avec Frigate, un logiciel gratuit, vous reverriez ici, en vidéo, ce qu'elle a vu. La page Caméras dit comment l'installer.",
+    "seen_person": "Personne",
+    "seen_dog": "Chien",
+    "seen_cat": "Chat",
+    "seen_bird": "Oiseau",
+    "seen_horse": "Cheval",
+    "seen_cow": "Vache",
+    "seen_sheep": "Mouton",
+    "seen_car": "Voiture",
+    "seen_motorcycle": "Moto",
+    "seen_bicycle": "Vélo",
+    "seen_bus": "Bus",
+    "seen_truck": "Camion",
+    "seen_package": "Colis",
+    "not_recorded": "N'enregistre pas",
+    "seen": "Vu",
+    "silent": "Ne répond pas"
   },
   "config": {
     "step": {
@@ -162,7 +200,7 @@
     },
     "switch": {
       "recording": {
-        "name": "{name} Enregistrement"
+        "name": "{name} Enregistrer et détecter"
       }
     }
   },
@@ -237,7 +275,7 @@
   },
   "services": {
     "send_to_frigate": {
-      "name": "Envoyer mes caméras à Frigate",
+      "name": "Enregistrer mes caméras avec Frigate",
       "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer et détecter les personnes."
     }
   },

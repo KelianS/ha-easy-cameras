@@ -9,7 +9,12 @@ from homeassistant.components import websocket_api
 from homeassistant.components.frontend import add_extra_js_url, remove_extra_js_url
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
-from homeassistant.const import STATE_ON, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    STATE_OFF,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
@@ -17,13 +22,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
-from . import frigate, onvif
-from .cameras import best_picture
+from . import card, frigate, onvif
 from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
 
-# What Home Assistant's pages load to offer ours among the dashboards.
-SCRIPT = Path(__file__).parent / "page.js"
-ADDRESS = f"/{DOMAIN}/{SCRIPT.name}"
+# What Home Assistant's pages load, and what each says of itself where Home Assistant
+# lists it: this page among the dashboards, one camera among the cards.
+SCRIPTS = {"page.js": "page", "card.js": "card"}
+
+HERE = Path(__file__).parent
+
+# In place of the picture of a camera that does not answer, as large as it: a crossed
+# camera on grey.
+SILENT = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-68 -29 160 90'%3E%3Cpath fill='%235f6368' d='M-68-29H92V61H-68Z'/%3E%3Cpath fill='%23fff' d='M3.27,2L2,3.27L4.73,6H4A1,1 0 0,0 3,7V17A1,1 0 0,0 4,18H16C16.2,18 16.39,17.92 16.54,17.82L19.73,21L21,19.73M5,16V8H6.73L14.73,16M21,6.5L17,10.5V7A1,1 0 0,0 16,6H9.82L11.82,8H15V11.18L21,17.18V6.5Z'/%3E%3C/svg%3E"
 
 CHANGED = f"{DOMAIN}_page_changed"
 
@@ -42,19 +52,17 @@ FRIGATE_GUIDES = {
 }
 
 
-# The arrows under a picture, in the words of the ONVIF integration's action.
-TURNS = (("pan", "LEFT"), ("tilt", "UP"), ("tilt", "DOWN"), ("pan", "RIGHT"))
-
-
 class CamerasPage:
     """Made again from the cameras each time it is shown, never stored."""
 
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, script: str) -> None:
-        """Keep what the page is made from, and the address of its script."""
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, scripts: list[str]
+    ) -> None:
+        """Keep what the page is made from, and the addresses of our scripts."""
         self.hass = hass
-        self.script = script
+        self.scripts = scripts
         self._entry = entry
-        self._unwatched: set[str] = set()
+        self._told: Any = None
 
     @property
     def changes(self) -> str | None:
@@ -66,11 +74,21 @@ class CamerasPage:
     async def async_load(self, is_admin: bool) -> dict[str, Any]:
         """Return the page as a dashboard, with only what who opens it may do."""
         texts = await _async_texts(self.hass)
+        # Without it, the camera was only just added: the page is made again.
+        cameras = [
+            (camera, answers)
+            for camera in self._entry.subentries.values()
+            if (answers := self._entity("binary_sensor", camera))
+        ]
         sections = [
-            self._cards(camera, texts) for camera in self._entry.subentries.values()
+            {"type": "grid", "cards": self._glance(camera, answers, texts)}
+            for camera, answers in cameras
         ]
         if is_admin:
-            sections += self._set_up(texts)
+            # Under the cameras, never beside them.
+            sections.append(
+                {"type": "grid", "column_span": 3, "cards": self._set_up(texts)}
+            )
         return {
             "title": texts["cameras"],
             "views": [
@@ -78,213 +96,199 @@ class CamerasPage:
                     "title": texts["cameras"],
                     "type": "sections",
                     "max_columns": 3,
-                    "sections": [
-                        {"type": "grid", "cards": cards} for cards in sections if cards
-                    ],
-                }
+                    "sections": sections,
+                },
+                *(self._view(camera, answers) for camera, answers in cameras),
             ],
         }
 
-    def _set_up(self, texts: dict[str, str]) -> list[list[dict]]:
-        """Offer what Home Assistant lets only an administrator do."""
-        sections = []
-        if frigate.connected(self.hass) is None:
-            sections.append(
-                [
+    def _entity(self, kind: str, camera: ConfigSubentry) -> str | None:
+        """Return what Easy Cameras itself says of a camera."""
+        return er.async_get(self.hass).async_get_entity_id(
+            kind, DOMAIN, camera.subentry_id
+        )
+
+    def _glance(
+        self, camera: ConfigSubentry, answers: str, texts: dict[str, str]
+    ) -> list[dict]:
+        """Show a camera: its name, one fact at most, and its live picture."""
+        opens = _press({"action": "navigate", "navigation_path": _path(answers)})
+        pictures: list[tuple[str, list[dict]]] = []
+        facts = []
+        if server := frigate.connected(self.hass):
+            name = camera.data[CONF_FRIGATE]
+            switch = self._entity("switch", camera)
+            records = [_is(switch, STATE_ON)] if name and switch else []
+            if name and (entity := frigate.camera_entity(self.hass, server, name)):
+                # First: it spares the camera, which Frigate already reads.
+                pictures.append((entity, records))
+            if records and (seen := self._entity("sensor", camera)):
+                facts.append(
                     {
-                        "type": "markdown",
-                        "content": texts["frigate"].format(**FRIGATE_GUIDES),
+                        "type": "entity",
+                        "entity": seen,
+                        "name": texts["seen"],
+                        "state_content": ["name", "state"],
+                        "show_icon": False,
+                        "visibility": [_is_known(seen), *records],
                     }
-                ]
+                )
+            if switch or not name:
+                facts.append(
+                    {
+                        "type": "button",
+                        "text": texts["not_recorded"],
+                        # Frigate said so, or does not have it.
+                        "visibility": [_is(switch, STATE_OFF)] if name else [],
+                    }
+                )
+        if entity := onvif.camera_entity(self.hass, camera.data[CONF_ONVIF]):
+            pictures.append((entity, []))
+        cards = []
+        shown: list[dict] = []
+        for entity, needs in pictures:
+            shows = _all([_not([_is(answers, STATE_OFF)]), _is_known(entity), *needs])
+            cards.append(
+                {
+                    "entity": entity,
+                    "camera_view": "live",
+                    "show_name": False,
+                    "visibility": [shows, *(_not([other]) for other in shown)],
+                }
             )
-        elif not all(
-            camera.data[CONF_FRIGATE] for camera in self._entry.subentries.values()
-        ):
-            sections.append(
-                [
-                    _button(
-                        texts["send_to_frigate"],
-                        "mdi:record-rec",
+            shown.append(shows)
+        cards.append(
+            {
+                "entity": answers,
+                "image": SILENT,
+                "name": texts["silent"],
+                "visibility": [_not([other]) for other in shown],
+            }
+        )
+        for fact in facts:
+            # Nothing is said of a camera that does not answer.
+            fact["visibility"].append({"condition": "or", "conditions": shown})
+        return [
+            {
+                "type": "heading",
+                "heading": camera.title,
+                "badges": [fact | opens for fact in facts],
+                **opens,
+            },
+            *(
+                {
+                    "type": "picture-entity",
+                    "show_state": False,
+                    "aspect_ratio": "16:9",
+                    "grid_options": {"columns": 12},
+                    **card,
+                    **opens,
+                }
+                for card in cards
+            ),
+        ]
+
+    def _view(self, camera: ConfigSubentry, answers: str) -> dict:
+        """Show a camera alone, on a page of its own, whatever pictures it has left."""
+        entity = onvif.camera_entity(self.hass, camera.data[CONF_ONVIF]) or answers
+        return {
+            "title": camera.title,
+            "path": _path(answers),
+            "type": "panel",
+            "subview": True,
+            "cards": [{"type": "custom:easy-cameras-camera", "entity": entity}],
+        }
+
+    def _set_up(self, texts: dict[str, str]) -> list[dict]:
+        """Offer what Home Assistant lets only an administrator do."""
+        cameras = self._entry.subentries.values()
+        add = _press(
+            {
+                "action": "navigate",
+                "navigation_path": f"/config/integrations/integration/{DOMAIN}",
+            }
+        )
+        cards = []
+        if frigate.connected(self.hass) is None:
+            about = texts["frigate_help"].format(**FRIGATE_GUIDES)
+            cards.append(
+                {
+                    "type": "markdown",
+                    "content": f"<details><summary><b>{texts['frigate']}</b></summary>"
+                    f"\n\n{about}\n\n</details>",
+                    "grid_options": {"columns": 12},
+                }
+            )
+        elif not all(camera.data[CONF_FRIGATE] for camera in cameras):
+            cards.append(
+                {
+                    "type": "button",
+                    "name": texts["send_to_frigate"],
+                    "show_icon": False,
+                    "grid_options": {"columns": 12, "rows": 1},
+                    **_press(
                         {
                             "action": "perform-action",
                             "perform_action": f"{DOMAIN}.send_to_frigate",
-                        },
-                    )
-                ]
-            )
-        sections.append(
-            [
-                _button(
-                    texts["add"],
-                    "mdi:plus",
-                    {
-                        "action": "navigate",
-                        "navigation_path": f"/config/integrations/integration/{DOMAIN}",
-                    },
-                )
-            ]
-        )
-        return sections
-
-    def _cards(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
-        """Show the camera, or say that it does not answer: never an old picture."""
-        picture = {
-            "type": "picture-entity",
-            "entity": best_picture(
-                self.hass, camera.data, camera.subentry_id not in self._unwatched
-            ),
-            "name": camera.title,
-            "camera_view": "live",
-            "show_state": False,
-            "aspect_ratio": "16:9",
-            "grid_options": {"columns": 12},
-        }
-        shown = [picture, *self._arrows(camera), *self._recording(camera, texts)]
-        answers = er.async_get(self.hass).async_get_entity_id(
-            "binary_sensor", DOMAIN, camera.subentry_id
-        )
-        kept = self._kept(camera, texts)
-        if answers is None:
-            return [*shown, *kept] if picture["entity"] else []
-        is_on = {"condition": "state", "entity": answers}
-        off = {
-            "type": "markdown",
-            "title": camera.title,
-            "content": texts["off"],
-            "grid_options": {"columns": 12},
-        }
-        return [
-            *(
-                {
-                    "type": "conditional",
-                    "conditions": [is_on | {"state": STATE_ON}],
-                    "card": card,
+                        }
+                    ),
                 }
-                for card in shown
-            ),
-            {
-                "type": "conditional",
-                "conditions": [is_on | {"state_not": STATE_ON}],
-                "card": off,
-            },
-            *kept,
-        ]
-
-    def _arrows(self, camera: ConfigSubentry) -> list[dict]:
-        """Let the ONVIF integration turn the camera, when it can turn."""
-        if not onvif.can_turn(self.hass, camera.data):
-            return []
-        target = onvif.camera_entity(self.hass, camera.data[CONF_ONVIF])
-        return [
-            {
-                "type": "horizontal-stack",
-                "cards": [
-                    {
-                        "type": "button",
-                        "icon": f"mdi:arrow-{way.lower()}",
-                        "show_name": False,
-                        "tap_action": {
-                            "action": "perform-action",
-                            "perform_action": f"{onvif.ONVIF}.ptz",
-                            "target": {"entity_id": target},
-                            "data": {
-                                "move_mode": "ContinuousMove",
-                                "continuous_duration": 0.5,
-                                axis: way,
-                            },
-                        },
-                        # A long press turns too, and opens nothing.
-                        "hold_action": {"action": "none"},
-                    }
-                    for axis, way in TURNS
-                ],
-                "grid_options": {"columns": 12},
-            }
-        ]
-
-    def _recording(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
-        """Let the user stop Frigate's recording of a camera, and start it again."""
-        switch = er.async_get(self.hass).async_get_entity_id(
-            "switch", DOMAIN, camera.subentry_id
-        )
-        if switch is None:
-            return []
-        return [
-            {
-                "type": "tile",
-                "entity": switch,
-                "name": texts["recording"],
-                "icon": "mdi:record-rec",
-                "features": [{"type": "toggle"}],
-                "features_position": "inline",
-                "grid_options": {"columns": 12},
-            }
-        ]
-
-    def _kept(self, camera: ConfigSubentry, texts: dict[str, str]) -> list[dict]:
-        """Show what Frigate keeps of a camera, even when the camera is off."""
-        server = frigate.connected(self.hass)
-        name = camera.data[CONF_FRIGATE]
-        if not name or server is None:
-            return []
-        kept = []
-        # Above the photo it captions, which Frigate's integration dates from when
-        # it last received it.
-        if seen := er.async_get(self.hass).async_get_entity_id(
-            "sensor", DOMAIN, camera.subentry_id
-        ):
-            kept.append(
-                _once_known(
-                    seen,
-                    {"type": "tile", "name": texts["last_person"], "icon": "mdi:walk"},
-                )
             )
-        if person := frigate.person_entity(self.hass, server, name):
-            kept.append(
-                _once_known(
-                    person,
-                    {
-                        "type": "picture-entity",
-                        "show_name": False,
-                        "show_state": False,
-                        "aspect_ratio": "16:9",
-                        # Frigate cuts the picture around the person: it is narrow.
-                        "fit_mode": "contain",
-                    },
-                )
+        if cameras:
+            cards.append(
+                {
+                    "type": "heading",
+                    "heading": texts["add"],
+                    "heading_style": "subtitle",
+                    "icon": "mdi:plus",
+                    **add,
+                }
             )
-        if clips := frigate.clips(self.hass, server, name):
-            kept.append(
-                _button(
-                    texts["clips"],
-                    "mdi:filmstrip",
-                    {"action": "navigate", "navigation_path": clips},
-                )
+        else:
+            # Alone on the page, it is the thing to do.
+            cards.insert(
+                0,
+                {
+                    "type": "button",
+                    "name": texts["add"],
+                    "icon": "mdi:plus",
+                    "grid_options": {"columns": 12, "rows": 2},
+                    **add,
+                },
             )
-        return kept
-
-    @callback
-    def async_watched(self, camera: ConfigSubentry, watched: bool) -> None:
-        """Learn whether Frigate looks at a camera: its picture there stops if not."""
-        if watched == (camera.subentry_id in self._unwatched):
-            self._unwatched ^= {camera.subentry_id}
-            self.async_refresh()
+        return cards
 
     @callback
     def async_refresh(self) -> None:
-        """Show the change on the pages already open."""
-        async_dispatcher_send(self.hass, CHANGED)
+        """Show what changed on the pages already open.
+
+        Only then: Home Assistant makes the whole page again, whatever plays on it.
+        """
+        made_of = (
+            frigate.connected(self.hass) is None,
+            [
+                (camera.title, card.about_camera(self.hass, camera))
+                for camera in self._entry.subentries.values()
+            ],
+        )
+        if made_of != self._told:
+            self._told = made_of
+            async_dispatcher_send(self.hass, CHANGED)
 
 
 PAGE: HassKey[CamerasPage] = HassKey(f"{DOMAIN}_page")
 
 
 async def async_setup(hass: HomeAssistant) -> None:
-    """Serve the script of the page, and answer it."""
+    """Serve our scripts, and answer them."""
     await hass.http.async_register_static_paths(
-        [StaticPathConfig(ADDRESS, str(SCRIPT), cache_headers=True)]
+        [
+            StaticPathConfig(f"/{DOMAIN}/{file}", str(HERE / file), True)
+            for file in SCRIPTS
+        ]
     )
     websocket_api.async_register_command(hass, _async_open)
+    card.async_setup(hass)
 
 
 @websocket_api.websocket_command({"type": f"{DOMAIN}/page"})
@@ -313,17 +317,21 @@ async def _async_open(
 async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
     """Offer the page among the dashboards that Home Assistant can add."""
     texts = await _async_texts(hass)
-    script = await hass.async_add_executor_job(SCRIPT.read_bytes)
-    # Another address for another script: browsers keep the one they have.
-    about = {
-        "title": texts["cameras"],
-        "description": texts["page"],
-        "v": sha256(script).hexdigest()[:8],
-    }
+    addresses = []
+    for script, description in SCRIPTS.items():
+        content = await hass.async_add_executor_job((HERE / script).read_bytes)
+        # Another address for another script: browsers keep the one they have.
+        about = {
+            "title": texts["cameras"],
+            "description": texts[description],
+            "v": sha256(content).hexdigest()[:8],
+        }
+        addresses.append(f"/{DOMAIN}/{script}?{urlencode(about)}")
     async_withdraw(hass)
-    page = CamerasPage(hass, entry, f"{ADDRESS}?{urlencode(about)}")
+    page = CamerasPage(hass, entry, addresses)
     hass.data[PAGE] = page
-    add_extra_js_url(hass, page.script)
+    for address in page.scripts:
+        add_extra_js_url(hass, address)
     return page
 
 
@@ -331,7 +339,8 @@ async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
 def async_withdraw(hass: HomeAssistant) -> None:
     """Offer the page no longer. A dashboard already made of it is the user's."""
     if page := hass.data.pop(PAGE, None):
-        remove_extra_js_url(hass, page.script)
+        for address in page.scripts:
+            remove_extra_js_url(hass, address)
 
 
 @callback
@@ -355,29 +364,35 @@ def async_was_opened(hass: HomeAssistant) -> bool:
     return ir.async_get(hass).async_get_issue(DOMAIN, ADD_PAGE) is None
 
 
-def _once_known(entity: str, card: dict[str, Any]) -> dict[str, Any]:
-    """Show a card of an entity only while that entity has something to show."""
-    return {
-        "type": "conditional",
-        "conditions": [
-            {
-                "condition": "state",
-                "entity": entity,
-                "state_not": [STATE_UNKNOWN, STATE_UNAVAILABLE],
-            }
-        ],
-        "card": card | {"entity": entity, "grid_options": {"columns": 12}},
-    }
+def _path(answers: str) -> str:
+    """Return where the page shows a camera alone, from the page itself.
+
+    Named after our own entity, which stays when its picture is another's.
+    """
+    return f"camera-{answers.partition('.')[2]}"
 
 
-def _button(name: str, icon: str, action: dict[str, str]) -> dict[str, Any]:
-    return {
-        "type": "button",
-        "name": name,
-        "icon": icon,
-        "tap_action": action,
-        "grid_options": {"columns": 12, "rows": 2},
-    }
+def _press(action: dict[str, str]) -> dict[str, Any]:
+    """Do the same however long it is pressed: nothing of Home Assistant opens."""
+    none = {"action": "none"}
+    return {"tap_action": action, "hold_action": none, "double_tap_action": none}
+
+
+def _is(entity: str, state: str) -> dict[str, Any]:
+    return {"condition": "state", "entity": entity, "state": state}
+
+
+def _is_known(entity: str) -> dict[str, Any]:
+    unknown = [STATE_UNKNOWN, STATE_UNAVAILABLE]
+    return {"condition": "state", "entity": entity, "state_not": unknown}
+
+
+def _all(conditions: list[dict]) -> dict[str, Any]:
+    return {"condition": "and", "conditions": conditions}
+
+
+def _not(conditions: list[dict]) -> dict[str, Any]:
+    return {"condition": "not", "conditions": conditions}
 
 
 async def _async_texts(hass: HomeAssistant, category: str = "common") -> dict[str, str]:

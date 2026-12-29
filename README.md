@@ -28,8 +28,8 @@ You install one integration, then press **Add camera**:
 
 The camera is then in Home Assistant, in Frigate if you use it, and on a ready-made **Cameras** page.
 
-Everything happens inside Home Assistant, with its own screens. There is no separate app, no
-embedded web page and no extra account.
+Everything happens inside Home Assistant, with its own screens and one card of Easy Cameras, to look
+at a camera. There is no separate app, no embedded web page and no extra account.
 
 ## How it works
 
@@ -77,6 +77,17 @@ Restart Home Assistant, then go to **Settings > Devices & services > Add integra
 The **Cameras** page is yours to add, once: reload Home Assistant in your browser, then
 **Settings > Dashboards > Add dashboard**, pick **Easy Cameras**, then **Create**. It follows your
 cameras from then on.
+
+On a dashboard of your own, add the **Easy Cameras** card. If other buttons turn the camera, as with
+V380 Local, name them in its code editor:
+
+```yaml
+type: custom:easy-cameras-camera
+entity: camera.garage
+turn:
+  left: button.garage_left
+  right: button.garage_right
+```
 
 To update: the same, and a restart. Your cameras stay.
 

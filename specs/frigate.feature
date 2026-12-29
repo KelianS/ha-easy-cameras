@@ -105,49 +105,62 @@ Feature: Frigate, for those who use it
   Scenario: What I set in Frigate myself stays
     Given Frigate has settings of my own
     When I add the camera "Front door"
-    And I switch its recording off on the Cameras page
+    And I switch its recording off, in its view
     Then Frigate still has my settings
 
   Scenario: Frigate keeps the people it sees
     When I add the camera "Front door"
     Then Frigate records "Front door" when it sees a person, and keeps a photo
 
-  Scenario: A person walks by
+  Scenario: A person was seen
     When I add the camera "Front door"
     And Frigate sees a person in front of it
-    Then the Cameras page shows that person, and how long ago
-    And the clips of "Front door" are one press away
+    Then the Cameras page shows how long ago, beside its name
+    And its view shows that person, and its videos one press away
+
+  Scenario: Watch a detection
+    Given Frigate has the video of a person at "Front door"
+    When I open its detections and press the last one
+    Then its video plays in place of the live picture
+    When I go back to the controls
+    Then the live picture plays again
+
+  Scenario: Make my own dashboard
+    When I add the camera "Front door"
+    And Frigate sees a person in front of it
+    And I add the Easy Cameras card to my dashboard, for "Front door"
+    Then I can watch it, turn it, and see its detections
 
   Scenario: A camera that Frigate has stops answering
     When I add the camera "Front door"
     And Frigate sees a person in front of it
     And I switch the camera off
     Then the Cameras page says that "Front door" does not answer
-    And still shows the last person seen
+    And its view still shows the last person seen
 
   Scenario: Stop recording
     When I add the camera "Front door"
-    And I switch its recording off on the Cameras page
+    And I switch its recording off, in its view
     Then Frigate no longer records "Front door"
     And Frigate no longer looks for people on "Front door"
-    And the Cameras page still shows its picture
+    And the Cameras page still shows its picture, and says that "Front door" is not recorded
 
   Scenario: Switch recording while Frigate does not answer
     When I add the camera "Front door"
     And Frigate does not answer
-    And I switch its recording off on the Cameras page
+    And I switch its recording off, in its view
     Then I am told that Frigate did not change the recording
 
   Scenario: Add again a camera whose recording was stopped
     When I add the camera "Front door"
-    And I switch its recording off on the Cameras page
+    And I switch its recording off, in its view
     And I remove "Front door"
     And I add the camera "Front door"
     Then Frigate records "Front door" when it sees a person, and keeps a photo
 
   Scenario: A camera sent to Frigate before
     Given Frigate has "Front door" from Easy Cameras, without recording
-    Then the Cameras page shows that its recording is off
+    Then the Cameras page says that "Front door" is not recorded
     When I switch it on
     Then Frigate records "Front door" when it sees a person
     And I am told to restart Frigate to keep photos of people
