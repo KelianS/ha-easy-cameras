@@ -92,7 +92,7 @@ const STYLE = `
     display: block; width: 100%; height: 100%;
     transform: var(--zoom); transform-origin: 0 0;
   }
-  .stage > :not(video, .say) { pointer-events: none }
+  .stage > :not(video, .say) { pointer-events: none; --ha-card-background: transparent }
   video { object-fit: contain }
   .over { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 8px }
   .over.clip { bottom: auto; top: 12px }
@@ -578,8 +578,10 @@ class Camera extends HTMLElement {
     this.gone.hidden = !!picture;
     this.note.hidden = !picture || state(recording) !== "off";
     if (picture !== this.picture) {
+      // From Frigate's picture to the camera's own, one looks at the same place.
+      const isSamePlace = this.picture && picture;
       this.picture = picture;
-      if (!this.clip) this.live();
+      if (!this.clip) this.live(isSamePlace);
     }
     const heard = JSON.stringify(news.map(state));
     if (heard !== this.news) {
@@ -592,17 +594,18 @@ class Camera extends HTMLElement {
   show(what, ...over) {
     this.video = what.tagName === "VIDEO" ? what : null;
     this.over.classList.toggle("clip", !!this.video);
-    this.whole();
     this.stage.replaceChildren(what);
     this.over.replaceChildren(this.back, ...over.filter(Boolean));
   }
 
   say(words, more) {
     const said = make("span", { textContent: words });
+    this.whole();
     this.show(make("div", { className: "say" }, more, said));
   }
 
-  live() {
+  live(isSamePlace = false) {
+    if (!isSamePlace) this.whole();
     this.mark(null);
     this.elements.delete(this.playing);
     const { picture: entity } = this;
@@ -627,7 +630,11 @@ class Camera extends HTMLElement {
       }),
     );
     // Home Assistant's own view of the camera has its sound.
-    const listen = () => openHomeAssistantsView(this, entity);
+    const listen = async () => {
+      // Full screen would hide it.
+      if (document.fullscreenElement) await document.exitFullscreen();
+      openHomeAssistantsView(this, entity);
+    };
     const fill = () =>
       document.fullscreenElement
         ? document.exitFullscreen()
@@ -863,6 +870,7 @@ class Camera extends HTMLElement {
         this.say(this.word("not_here"), this.allClips("elsewhere"));
       else this.say(this.word("no_clip"), this.icon("video-off-outline"));
     };
+    this.whole();
     this.show(video);
     try {
       const { url, mime_type } = await this._hass.callWS({
