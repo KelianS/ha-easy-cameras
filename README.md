@@ -3,8 +3,7 @@
 **Add a camera to Home Assistant without knowing its brand, its protocol or its address.**
 
 > [!NOTE]
-> Early version: it adds ONVIF cameras, and is installed by hand. The rest of this page is what is
-> being built.
+> Early version: it adds ONVIF cameras. The rest of this page is what is being built.
 
 ## The problem
 
@@ -32,9 +31,9 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | For | It relies on |
 |---|---|
 | ONVIF cameras | Home Assistant's own ONVIF integration |
-| Tapo cameras | [Tapo: Cameras Control](https://github.com/JurajNyiri/HomeAssistant-Tapo-Control) |
-| iCSee cameras | [ICSee](https://github.com/dbuezas/icsee-ptz) |
-| V380 cameras | A separate integration, to be written |
+| Tapo cameras (being built) | Home Assistant's own [TP-Link integration](https://www.home-assistant.io/integrations/tplink/), to hide the picture |
+| iCSee cameras (being built) | [Frigate](https://frigate.video) |
+| V380 cameras (being built) | [V380 Local](https://github.com/KelianS/ha-v380-local) |
 | Live video | Home Assistant itself: it reads the camera's RTSP stream, with no Frigate or go2rtc to install |
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
@@ -50,7 +49,11 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 
 ## Install
 
-Until the Marketplace has it, from the folder of your Home Assistant configuration:
+From the Marketplace (HACS):
+[open this repository in it](https://my.home-assistant.io/redirect/hacs_repository/?owner=KelianS&repository=ha-easy-cameras&category=integration),
+then download.
+
+Or from the folder of your Home Assistant configuration:
 
 ```sh
 rm -rf custom_components/easy_cameras
@@ -65,7 +68,7 @@ The **Cameras** page is yours to add, once: reload Home Assistant in your browse
 **Settings > Dashboards > Add dashboard**, pick **Easy Cameras**, then **Create**. It follows your
 cameras from then on.
 
-To update: the same command and a restart. Your cameras stay.
+To update: the same, and a restart. Your cameras stay.
 
 To remove it: delete your cameras and Easy Cameras where you added them, delete the **Cameras** page
 in **Settings > Dashboards**, delete the folder, restart.
