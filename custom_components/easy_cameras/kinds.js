@@ -19,7 +19,9 @@ const STYLE = `
   form { background: inherit }
   h2 { margin: 0; font-size: 1.4em; font-weight: 400 }
   p { margin: 12px 0; line-height: 1.5; color: var(--secondary-text-color) }
-  [role=alert] { flex: 1 0 100%; color: var(--error-color); margin: 0 }
+  [role=alert] {
+    flex: 1 0 100%; margin: 0; white-space: pre-line; color: var(--error-color);
+  }
   label, summary {
     display: flex; align-items: center; gap: 16px; min-height: 44px;
     cursor: pointer;
@@ -83,7 +85,8 @@ async function ask(hass, entity) {
     onclick: () => dialog.close(),
   });
   const save = make("button", { type: "submit", textContent: word("save") });
-  const form = make("form", {}, make("h2", { textContent: word("looks_for") }));
+  const title = make("h2", { textContent: word("looks_for") });
+  const form = make("form", {}, title);
   if (known.error) alert.textContent = why(known.error);
   else
     form.append(
@@ -104,12 +107,16 @@ async function ask(hass, entity) {
     save.disabled = true;
     alert.textContent = "";
     try {
-      await hass.callWS({
+      const { told } = await hass.callWS({
         type: `${DOMAIN}/look_for`,
         entity,
         kinds: ticked.map(({ value }) => value),
       });
-      dialog.close();
+      if (!told.length) return dialog.close();
+      // Done, but not for every camera.
+      alert.textContent = told.map(why).join("\n");
+      cancel.textContent = hass.localize("ui.common.close");
+      form.replaceChildren(title, alert, make("div", {}, cancel));
     } catch (error) {
       alert.textContent = why(error);
       save.disabled = false;

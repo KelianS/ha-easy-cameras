@@ -1,21 +1,17 @@
 """What Easy Cameras knows of a camera, and how it leaves."""
 
+import asyncio
 from collections.abc import Mapping
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any
 
-from homeassistant.components.switch import DOMAIN as SWITCH
 from homeassistant.config_entries import (
     ConfigEntry,
     ConfigSubentry,
     UnknownEntry,
 )
-from homeassistant.const import (
-    ATTR_ENTITY_ID,
-    SERVICE_TURN_OFF,
-    SERVICE_TURN_ON,
-)
-from homeassistant.core import Context, HomeAssistant
+from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -24,6 +20,7 @@ from homeassistant.helpers.issue_registry import (
     async_create_issue,
     async_delete_issue,
 )
+from homeassistant.util.hass_dict import HassKey
 
 from . import frigate, onvif
 from .const import (
@@ -36,6 +33,9 @@ from .const import (
     CannotAdd,
 )
 from .discovery import async_describe, async_is_open
+
+# Held while cameras go to Frigate.
+SENDING: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_sending")
 
 
 def address(hass: HomeAssistant, data: Mapping[str, Any]) -> tuple[str, int] | None:
@@ -202,69 +202,130 @@ async def async_remove_entry(hass: HomeAssistant, entry_id: str) -> None:
         await hass.config_entries.async_remove(entry_id)
 
 
+async def async_record(
+    hass: HomeAssistant, camera: ConfigSubentry, *, is_admin: bool
+) -> None:
+    """Have Frigate record a camera, and say when it must restart for all of it."""
+    server, name = frigate.running(hass), camera.data[CONF_FRIGATE]
+    # Said before the rest: what was written stays, even if the rest fails.
+    if started := await frigate.async_keep(hass, server, name, is_admin):
+        async_create_issue(
+            hass,
+            DOMAIN,
+            f"restart_frigate_{camera.subentry_id}",
+            data={"started": started},
+            is_fixable=False,
+            is_persistent=True,
+            severity=IssueSeverity.WARNING,
+            translation_key="restart_frigate",
+            translation_placeholders={"name": camera.title},
+        )
+    await frigate.async_record(hass, server, name, on=True)
+
+
 async def async_look_for(
-    hass: HomeAssistant, camera: ConfigSubentry, kinds: list[str], context: Context
+    hass: HomeAssistant, camera: ConfigSubentry, kinds: list[str]
 ) -> None:
     """Have Frigate look for something else on a camera, or leave it alone."""
-
-    async def switch(service: str) -> None:
-        # Ours: it knows all there is to do, and says it.
-        entity = er.async_get(hass).async_get_entity_id(
-            SWITCH, DOMAIN, camera.subentry_id
-        )
-        await hass.services.async_call(
-            SWITCH, service, {ATTR_ENTITY_ID: entity}, blocking=True, context=context
-        )
-
-    if not kinds:
-        await switch(SERVICE_TURN_OFF)
     try:
         server, name = frigate.running(hass), camera.data[CONF_FRIGATE]
-        before = await frigate.async_watches(hass, server, name)
-        await frigate.async_look_for(hass, server, name, kinds)
+        if await frigate.async_look_for(hass, server, name, kinds):
+            await async_record(hass, camera, is_admin=True)
+        # The last: our switch asks Frigate again then.
+        await frigate.async_show_change(hass)
     except CannotAdd as err:
         raise HomeAssistantError(
             translation_domain=DOMAIN,
             translation_key=frigate.told(err.reason, "choice_not_changed"),
             translation_placeholders={"name": camera.title},
         ) from err
-    # One the user paused stays so.
-    if kinds and not before.looks_for:
-        await switch(SERVICE_TURN_ON)
     _show_one(hass, camera.data, bool(kinds))
 
 
 async def async_send_to_frigate(
     hass: HomeAssistant, entry: ConfigEntry, looks_for: list[str]
-) -> None:
-    """Give Frigate the cameras it does not have yet, and what to look for there."""
+) -> tuple[list[ServiceValidationError], list[HomeAssistantError]]:
+    """Give Frigate the cameras it does not have yet, and what to look for there.
+
+    Return what to tell of those it had, which it goes on using as it did, and of
+    those it did not take.
+    """
     if (server := frigate.connected(hass)) is None:
         raise ServiceValidationError(
             translation_domain=DOMAIN, translation_key="no_frigate"
         )
-    failed = None
-    for camera in list(entry.subentries.values()):
-        if camera.data[CONF_FRIGATE]:
-            continue
-        try:
-            data = await async_completed(hass, camera.data)
-            streams = await onvif.async_streams(
-                hass, data[CONF_ONVIF], data.get(CONF_STREAMS)
-            )
-            name, is_ours = await frigate.async_add(
-                hass, server, camera.title, streams, looks_for
-            )
-        except CannotAdd as err:
-            # The other cameras still go.
-            failed = failed or (camera.title, err.reason)
-            continue
-        data |= {CONF_FRIGATE: name, CONF_FRIGATE_IS_OURS: is_ours}
-        hass.config_entries.async_update_subentry(entry, camera, data=data)
-        share(hass, data, camera.title, looks_for)
-    if failed:
-        name, reason = failed
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key=frigate.told(reason, f"not_sent_{reason}"),
-            translation_placeholders={"name": name},
+    sending = hass.data.setdefault(SENDING, asyncio.Lock())
+    if sending.locked():
+        raise ServiceValidationError(
+            translation_domain=DOMAIN, translation_key="already_sending"
         )
+    given, had, failed = [], [], []
+    async with sending:
+        for camera in list(entry.subentries.values()):
+            if camera.data[CONF_FRIGATE]:
+                continue
+            # Home Assistant ends such a task before it stops: Frigate would keep a
+            # camera that nothing says is ours.
+            giving = hass.async_create_task(
+                _async_give(hass, entry, server, camera, looks_for)
+            )
+            about = {"name": camera.title}
+            try:
+                data = await asyncio.shield(giving)
+            except CannotAdd as err:
+                # The other cameras still go.
+                failed.append(
+                    HomeAssistantError(
+                        translation_domain=DOMAIN,
+                        translation_key=frigate.told(
+                            err.reason, f"not_sent_{err.reason}"
+                        ),
+                        translation_placeholders=about,
+                    )
+                )
+                continue
+            if data is None:
+                continue
+            given.append((camera, data))
+            if not data[CONF_FRIGATE_IS_OURS]:
+                had.append(
+                    ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="frigate_had_it",
+                        translation_placeholders=about,
+                    )
+                )
+        if len(given) > len(had):
+            await frigate.async_show_change(hass)
+        for camera, data in given:
+            if camera.subentry_id in entry.subentries:
+                share(hass, data, camera.title, looks_for)
+    return had, failed
+
+
+async def _async_give(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    server: ConfigEntry,
+    camera: ConfigSubentry,
+    looks_for: list[str],
+) -> dict[str, Any] | None:
+    """Give a camera to Frigate, and keep that it is ours. Not if it left meanwhile."""
+    try:
+        data = await async_completed(hass, camera.data)
+        streams = await onvif.async_streams(
+            hass, data[CONF_ONVIF], data.get(CONF_STREAMS)
+        )
+        name, is_ours = await frigate.async_add(
+            hass, server, camera.title, streams, looks_for
+        )
+    except CannotAdd:
+        if camera.subentry_id not in entry.subentries:
+            return None
+        raise
+    data |= {CONF_FRIGATE: name, CONF_FRIGATE_IS_OURS: is_ours}
+    if camera.subentry_id not in entry.subentries:
+        await async_remove(hass, replace(camera, data=data))
+        return None
+    hass.config_entries.async_update_subentry(entry, camera, data=data)
+    return data

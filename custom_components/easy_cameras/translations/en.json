@@ -324,6 +324,12 @@
     },
     "frigate_had_it": {
       "message": "Frigate already had the camera {name}: change what it looks for in Frigate."
+    },
+    "already_sending": {
+      "message": "Your cameras are already on their way to Frigate. Wait a moment, then look at the Cameras page."
+    },
+    "nothing_chosen_in_frigate": {
+      "message": "Choose first what Frigate should look for with the camera {name}. It was in Frigate before: do it there, in Settings, Camera configuration, Objects."
     }
   },
   "services": {

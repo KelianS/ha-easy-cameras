@@ -45,8 +45,8 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
 
-With Frigate, a camera is recorded only when it sees what you choose: people, cars, cats. Until you
-choose, nothing is. Easy Cameras signs in with the account you give it if Frigate asks for one, has
+With Frigate, you choose what a camera is recorded for: people, cars, cats. A new one is not recorded
+until you do, and those Frigate already had stay as they were. Easy Cameras signs in with the account you give it if Frigate asks for one, has
 Frigate's integration start again after a camera is added, removed or looks for something else, and
 hides one of the two pictures of a camera that Frigate has, so that you see it once.
 

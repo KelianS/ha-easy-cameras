@@ -60,7 +60,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="not_running"
             )
-        await async_send_to_frigate(hass, entries[0], call.data[CONF_LOOKS_FOR])
+        looks_for = call.data[CONF_LOOKS_FOR]
+        _, failed = await async_send_to_frigate(hass, entries[0], looks_for)
+        if failed:
+            raise failed[0]
 
     async_register_admin_service(
         hass,
@@ -154,6 +157,8 @@ async def async_remove_entry(
 async def _async_updated(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
     """Follow the user, who added, changed or removed a camera."""
     known = entry.runtime_data.cameras
+    # Before anything else: one may change, then leave, while the last leaves.
+    entry.runtime_data.cameras = dict(entry.subentries)
     for camera in [known[key] for key in known.keys() - entry.subentries.keys()]:
         await async_remove(hass, camera)
     await hass.config_entries.async_reload(entry.entry_id)

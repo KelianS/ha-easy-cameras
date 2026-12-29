@@ -62,6 +62,8 @@ async def _async_kinds(
             translation_domain=DOMAIN,
             translation_key=frigate.told(err.reason, "kinds_not_read"),
         ) from err
+    # And what it looks for already, which it may know from something else.
+    kinds += [kind for kind in chosen if kind not in kinds]
     everyday = [kind for kind in kinds if kind in frigate.EVERYDAY]
     connection.send_result(
         msg["id"],
@@ -85,16 +87,24 @@ async def _async_kinds(
 async def _async_choose(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Have Frigate look for it."""
+    """Have Frigate look for it, and return what there is to tell."""
     entry, camera = _about(hass, msg.get("entity"))
+    told = []
     if camera is None:
-        await async_send_to_frigate(hass, entry, msg["kinds"])
+        had, failed = await async_send_to_frigate(hass, entry, msg["kinds"])
+        told = [
+            {
+                "translation_key": one.translation_key,
+                "translation_placeholders": one.translation_placeholders,
+            }
+            for one in (*failed, *had)
+        ]
     elif camera.data[CONF_FRIGATE_IS_OURS]:
-        await async_look_for(hass, camera, msg["kinds"], connection.context(msg))
+        await async_look_for(hass, camera, msg["kinds"])
     else:
         raise ServiceValidationError(
             translation_domain=DOMAIN,
             translation_key="frigate_had_it",
             translation_placeholders={"name": camera.title},
         )
-    connection.send_result(msg["id"])
+    connection.send_result(msg["id"], {"told": told})

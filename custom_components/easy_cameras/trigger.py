@@ -10,6 +10,7 @@ from homeassistant.helpers.automation import DomainSpec
 from homeassistant.helpers.trigger import (
     ENTITY_STATE_TRIGGER_SCHEMA_WITH_BEHAVIOR,
     EntityTriggerBase,
+    NotTriggeredReasonReporter,
     Trigger,
     TriggerConfig,
 )
@@ -25,18 +26,19 @@ ANYTHING = "all"
 
 
 class SomethingSeen(EntityTriggerBase):
-    """Fires when Frigate sees one thing more on a camera the user picked.
+    """Fires when Frigate starts to see something on a camera the user picked.
 
-    Not when it starts to see some: a car that stays parked would hide the next one.
+    Not again for each thing that joins it: only once Frigate saw nothing of its kind.
     """
 
     _domain_specs = {"sensor": DomainSpec()}
     _schema = ENTITY_STATE_TRIGGER_SCHEMA_WITH_BEHAVIOR.extend(
         {
             probatio.Required(CONF_OPTIONS, default={}): {
+                **ENTITY_STATE_TRIGGER_SCHEMA_WITH_BEHAVIOR.schema[CONF_OPTIONS],
                 probatio.Optional(CONF_KINDS, default=[]): probatio.All(
                     probatio.EnsureList(), [cv.string]
-                )
+                ),
             }
         }
     )
@@ -49,7 +51,11 @@ class SomethingSeen(EntityTriggerBase):
 
     @override
     def is_valid_transition(self, from_state: State, to_state: State) -> bool:
-        return int(from_state.state) < int(to_state.state)
+        return int(from_state.state) == 0
+
+    @override
+    def is_valid_state(self, state: State, *_: NotTriggeredReasonReporter) -> bool:
+        return int(state.state) > 0
 
     @override
     def entity_filter(self, entities: set[str]) -> set[str]:
@@ -64,8 +70,8 @@ class SomethingSeen(EntityTriggerBase):
                     self._never_seen.add((picture, kind))
                     LOGGER.warning(
                         "Frigate does not look for %s on %s: "
-                        "an automation that waits for one there never starts",
-                        kind,
+                        "an automation that waits for that there never starts",
+                        "anything" if kind == ANYTHING else kind,
                         picture,
                     )
         return counters - {None}

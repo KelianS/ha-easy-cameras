@@ -384,6 +384,8 @@ class CameraFlow(ConfigSubentryFlow):
             camera, is_ours = await frigate.async_add(
                 self.hass, server, self._answers[CONF_NAME], self._streams, looks_for
             )
+            if is_ours:
+                await frigate.async_show_change(self.hass)
         except CannotAdd as err:
             return await self._async_not_taken(err)
         if self._closed:
