@@ -298,7 +298,9 @@ async def _async_open(
         card = {"type": "markdown", "content": why}
         connection.send_result(msg["id"], {"page": {"views": [{"cards": [card]}]}})
         return
-    ir.async_delete_issue(hass, DOMAIN, ADD_PAGE)
+    # Only an administrator can add it.
+    if connection.user.is_admin:
+        ir.async_delete_issue(hass, DOMAIN, ADD_PAGE)
     connection.send_result(
         msg["id"],
         {
