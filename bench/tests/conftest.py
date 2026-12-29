@@ -403,10 +403,34 @@ def wait_for[T](find: Callable[[], T | None], what: str, seconds: int = 60) -> T
     pytest.fail(f"{what}: still nothing after {seconds} seconds")
 
 
+# The scenarios that take the longest in CI, about three times as long as the others.
+LONG = {
+    "test_a_camera_sent_to_frigate_before",
+    "test_a_camera_sent_to_frigate_before_and_someone_who_is_not_an_administrator",
+    "test_a_camera_that_frigate_has_stops_answering",
+    "test_add_a_camera",
+    "test_add_a_camera_back_without_easy_cameras",
+    "test_reload_should_be_one_when_a_second_camera_leaves_before_it",
+    "test_reload_should_wait_for_frigate_when_an_answer_fails",
+    "test_remove_one_camera_of_two",
+    "test_stop_recording",
+}
+
+
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Keep one part of the tests, when several benches share them: PART=2/4."""
+    """Keep one part of the tests, when several benches share them: PART=2/4.
+
+    The long ones are dealt first, each test to the part with the least to do.
+    """
     part, parts = map(int, os.environ.get("PART", "1/1").split("/"))
-    items[:] = items[part - 1 :: parts]
+    loads = [0] * parts
+    kept = set()
+    for item in sorted(items, key=lambda item: item.name not in LONG):
+        lightest = loads.index(min(loads))
+        loads[lightest] += 3 if item.name in LONG else 1
+        if lightest == part - 1:
+            kept.add(item)
+    items[:] = [item for item in items if item in kept]
 
 
 def _signed_in(code: str) -> HomeAssistant:
