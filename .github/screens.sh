@@ -60,7 +60,7 @@ if [[ $to == main ]]; then exit; fi
 
 comments=repos/$GITHUB_REPOSITORY/issues
 comment=$(gh api "$comments/$PR/comments" --paginate \
-  --jq '.[] | select(.body | startswith("<!-- screens -->") and .user.login == "github-actions[bot]") | .id' | head -n 1)
+  --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- screens -->"))) | .id' | head -n 1)
 if [[ ${#changed[@]} == 0 ]]; then
   echo "No screen changed." >>"$GITHUB_STEP_SUMMARY"
   if [[ -n $comment ]]; then gh api --silent --method DELETE "$comments/comments/$comment"; fi
