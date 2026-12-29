@@ -51,7 +51,7 @@
           }
         },
         "check": {
-          "title": "Is it the right camera?",
+          "title": "Is it the correct camera?",
           "description": "![]({picture})",
           "menu_options": {
             "finish": "Yes, add it",
