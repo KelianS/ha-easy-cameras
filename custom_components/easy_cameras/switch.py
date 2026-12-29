@@ -91,7 +91,7 @@ class Recording(SwitchEntity):
         """Ask Frigate, where the user may have changed it, and which may restart."""
         try:
             server = frigate.running(self.hass)
-            watched, self._attr_is_on = await frigate.async_watches(
+            _, self._attr_is_on = await frigate.async_watches(
                 self.hass, server, self._camera.data[CONF_FRIGATE]
             )
             issue = ir.async_get(self.hass).async_get_issue(DOMAIN, self._restart)
@@ -107,7 +107,6 @@ class Recording(SwitchEntity):
             # Frigate is back, and so is its picture.
             self._page.async_refresh()
         self._attr_available = True
-        self._page.async_watched(self._camera, watched)
 
     async def _async_ask[T](self, ask: Callable[..., Awaitable[T]], **how: bool) -> T:
         try:

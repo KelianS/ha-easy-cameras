@@ -9,7 +9,6 @@ from homeassistant.config_entries import (
     ConfigSubentry,
     UnknownEntry,
 )
-from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
@@ -79,19 +78,6 @@ def undescribed(entry: ConfigEntry) -> list[ConfigSubentry]:
         for camera in entry.subentries.values()
         if CONF_STREAMS not in camera.data
     ]
-
-
-def best_picture(
-    hass: HomeAssistant, data: Mapping[str, Any], watched: bool
-) -> str | None:
-    """Return the entity to show: Frigate's while it looks, it spares the camera."""
-    camera = data[CONF_FRIGATE]
-    if watched and camera and (entry := frigate.connected(hass)):
-        entity = frigate.camera_entity(hass, entry, camera)
-        state = hass.states.get(entity) if entity else None
-        if state and state.state != STATE_UNAVAILABLE:
-            return entity
-    return onvif.camera_entity(hass, data[CONF_ONVIF])
 
 
 def label(
