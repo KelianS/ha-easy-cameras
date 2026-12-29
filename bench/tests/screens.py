@@ -9,6 +9,7 @@ import time
 from typing import Any
 
 from conftest import (
+    CAMERAS,
     CLIENT_ID,
     HOME_ASSISTANT,
     FrigateLine,
@@ -133,7 +134,8 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
 
     page.goto(f"{HOME_ASSISTANT}/config/integrations/integration/easy_cameras")
     page.get_by_role("button", name=texts[f"{dialog}.initiate_flow.user"]).click()
-    shoot(page, f"{language}/add", "ha-radio-option")
+    # Every camera of the bench, then "not in the list".
+    shoot(page, f"{language}/add", f"ha-radio-option >> nth={len(CAMERAS)}")
 
     page.get_by_text("Tapo C200").click()
     page.keyboard.press("Enter")
@@ -160,5 +162,4 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     announce(f"frigate/{camera}/person/snapshot", person())
     shoot(page, f"{language}/cameras", "video", "hui-timestamp-display")
 
-    announce(f"frigate/{camera}/person/snapshot")
     page.close()
