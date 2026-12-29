@@ -36,6 +36,7 @@ from conftest import (
     HOME_ASSISTANT,
     PASSWORD,
     PERSON,
+    PHONE,
     STRATEGY,
     Dialog,
     FrigateLine,
@@ -47,7 +48,7 @@ from conftest import (
     wait_for,
 )
 from PIL import Image
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Browser, Page, expect
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 import requests
@@ -150,8 +151,9 @@ def offered() -> dict[str, str]:
 def offers_the_page(home_assistant: HomeAssistant) -> None:
     address = offered()["page.js"]
     said = parse_qs(urlsplit(address).query)
-    assert said["title"] == ["Cameras"]
-    assert said["description"] == ["All your cameras on one page"]
+    assert said["title.en"] == ["Cameras"]
+    assert said["description.en"] == ["All your cameras on one page"]
+    assert said["description.fr"] == ["Toutes vos caméras sur une page"]
     script = requests.get(f"{HOME_ASSISTANT}{address}", timeout=30)
     assert script.headers["Content-Type"].startswith("text/javascript")
     # How the dialog lists it, then how Home Assistant finds it.
@@ -704,6 +706,38 @@ def at_a_glance(home_assistant: HomeAssistant, phone: Page) -> None:
     picture = camera.locator("hui-picture-entity-card")
     expect(picture).to_be_visible(timeout=OPENS)
     plays(picture.locator("video"), "Its live picture")
+
+
+@given(
+    "Home Assistant speaks French, and I chose English for myself",
+    target_fixture="phone",
+)
+def chose_english(
+    home_assistant: HomeAssistant, browser: Browser, request: pytest.FixtureRequest
+) -> Page:
+    request.addfinalizer(
+        lambda: home_assistant.ask("config/core/update", language="en")
+    )
+    home_assistant.ask("config/core/update", language="fr")
+    home_assistant.ask(
+        "frontend/set_user_data", key="language", value={"language": "en"}
+    )
+    # Its browser too speaks French: only my profile says English.
+    phone = home_assistant.open_browser(browser, **PHONE, locale="fr")
+    request.addfinalizer(phone.close)
+    return phone
+
+
+@then("the Cameras page speaks to me in English")
+def speaks_to_me_in_english(home_assistant: HomeAssistant, phone: Page) -> None:
+    english, french = (home_assistant.texts("common", one) for one in ("en", "fr"))
+    phone.goto(f"{HOME_ASSISTANT}/{DASHBOARD}")
+    for said in ("add", "frigate"):
+        expect(phone.get_by_text(english[said])).to_be_visible(timeout=OPENS)
+        expect(phone.get_by_text(french[said])).to_have_count(0)
+    ask_camera("camera", "off")
+    expect(phone.get_by_text(english["silent"])).to_be_visible(timeout=60_000)
+    expect(phone.get_by_text(french["silent"])).to_have_count(0)
 
 
 @when("I add a camera that cannot turn")
