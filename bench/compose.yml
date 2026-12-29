@@ -26,6 +26,12 @@ services:
         gw_priority: 1
     tmpfs:
       - /config
+    # The names a home router gives, where Docker gives its own.
+    links:
+      - v380:garage
+      - blind:patio
+    post_start:
+      - command: sh -c "getent hosts garage patio >> /etc/hosts"
     volumes:
       - ../custom_components/easy_cameras:/config/custom_components/easy_cameras:ro
       # The image's own copy, which /config would otherwise hide.
