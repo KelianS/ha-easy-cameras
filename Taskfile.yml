@@ -10,7 +10,7 @@ tasks:
     cmd: task --list
 
   check:
-    desc: Everything a pull request must pass, in about 20 minutes
+    desc: Everything a pull request must pass
     deps: [lint, hassfest, bench]
 
   lint:
@@ -22,8 +22,8 @@ tasks:
     cmd: "{{.COMPOSE}} run --rm hassfest"
 
   bench:
-    desc: Play every scenario of specs/ on a new Home Assistant, with Frigate and a camera
-    cmd: "{{.COMPOSE}} up --build --exit-code-from tests"
+    desc: Play every scenario of specs/ on new benches (PARTS=n chooses; -- -k name plays some)
+    cmd: "{{if eq OS \"windows\"}}wsl --exec {{end}}bash bench/bench.sh '{{.PARTS}}' {{.CLI_ARGS}}"
 
   screens:
     desc: Photograph the product on a new bench, in English and in French, into screens/

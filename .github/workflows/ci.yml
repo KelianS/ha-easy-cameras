@@ -29,11 +29,28 @@ jobs:
         part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Compose alone would wait for one before it asks for the other.
-      - name: Get Frigate and Home Assistant at once
-        run: docker compose pull --quiet --ignore-buildable & docker compose build --quiet; wait
+      # The layers of an image built here are kept for a week, or until what it installs changes.
+      - run: echo "WEEK=$(date +%G-%V)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: layers
+        with:
+          path: ${{ runner.temp }}/layers
+          key: tests-${{ env.WEEK }}-${{ hashFiles('bench/tests/*Dockerfile', 'bench/tests/requirements.txt') }}
+      # Home Assistant and the cameras start while Frigate, the largest, is still on its way.
+      - name: Get the bench, and start what does not wait for Frigate
+        run: |
+          docker compose pull --quiet --include-deps frigate &
+          (cd bench && docker buildx bake --allow=fs="$RUNNER_TEMP" --file compose.yml --load tests --set tests.tags=easy-cameras-bench-tests \
+            --set tests.cache-from=type=local,src="$LAYERS" $KEEP) &
+          docker compose up --detach --build --quiet-pull homeassistant
+          wait
+        env:
+          LAYERS: ${{ runner.temp }}/layers
+          KEEP: >-
+            ${{ steps.layers.outputs.cache-hit != 'true' &&
+            format('--set tests.cache-to=type=local,mode=max,dest={0}/layers', runner.temp) || '' }}
       - name: Play its scenarios
-        run: docker compose up --build --exit-code-from tests
+        run: docker compose up --exit-code-from tests
         env:
           PART: ${{ matrix.part }}/${{ strategy.job-total }}
       - name: Show what the containers said
@@ -54,10 +71,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Get Frigate and Home Assistant at once
-        run: docker compose pull --quiet --ignore-buildable & docker compose build --quiet screens homeassistant; wait
+      - run: echo "WEEK=$(date +%G-%V)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: layers
+        with:
+          path: ${{ runner.temp }}/layers
+          key: screens-${{ env.WEEK }}-${{ hashFiles('bench/tests/*Dockerfile', 'bench/tests/requirements.txt') }}
+      # Home Assistant and the cameras start while Frigate, the largest, is still on its way.
+      - name: Get the bench, and start what does not wait for Frigate
+        run: |
+          docker compose pull --quiet --include-deps frigate &
+          (cd bench && docker buildx bake --allow=fs="$RUNNER_TEMP" --file compose.yml --load screens --set screens.tags=easy-cameras-bench-screens \
+            --set screens.cache-from=type=local,src="$LAYERS" $KEEP) &
+          docker compose up --detach --build --quiet-pull homeassistant
+          wait
+        env:
+          LAYERS: ${{ runner.temp }}/layers
+          KEEP: >-
+            ${{ steps.layers.outputs.cache-hit != 'true' &&
+            format('--set screens.cache-to=type=local,mode=max,dest={0}/layers', runner.temp) || '' }}
       - name: Photograph the product
-        run: docker compose up --build --exit-code-from screens screens
+        run: docker compose up --exit-code-from screens screens
       - name: Show what the containers said
         if: failure()
         run: docker compose logs --tail 200
