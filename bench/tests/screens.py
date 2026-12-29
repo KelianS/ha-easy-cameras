@@ -19,7 +19,13 @@ from conftest import (
 from PIL import Image, ImageDraw
 from playwright.sync_api import Browser, Page
 import pytest
-from test_specs import ACCOUNT, films, frigate_is_connected, installed
+from test_specs import (
+    ACCOUNT,
+    films,
+    frigate_is_connected,
+    has_a_picture,
+    installed,
+)
 
 SCREENS = Path("/screens")
 PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
@@ -158,6 +164,7 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
 
     home_assistant.post("services/easy_cameras/send_to_frigate", {})
     [camera] = frigate_cameras()
+    has_a_picture(camera)
     # Nothing walks by a test pattern: Frigate is told what it saw.
     for seen in ("car", "cat"):
         ask_frigate("POST", f"events/{camera}/{seen}/create", json={"duration": 1})

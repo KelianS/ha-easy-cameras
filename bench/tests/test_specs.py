@@ -1105,16 +1105,17 @@ def frigate_looks_for_people(size: str) -> None:
     assert (camera["detect"]["width"], camera["detect"]["height"]) == (
         LIGHT if size == "small" else LARGE
     )
-    wait_for(
-        lambda: (
-            ask_frigate("GET", "stats")["cameras"]
-            .get("front_door", {})
-            .get("detection_fps")
-            is not None
-            and ask_frigate("GET", "stats")["cameras"]["front_door"]["camera_fps"] > 0
-        ),
-        "Frigate's picture",
-    )
+    has_a_picture("front_door")
+
+
+def has_a_picture(camera: str) -> None:
+    """Wait until Frigate looks at a camera."""
+
+    def looks() -> bool:
+        counted = ask_frigate("GET", "stats")["cameras"].get(camera, {})
+        return counted.get("detection_fps") is not None and counted["camera_fps"] > 0
+
+    wait_for(looks, "Frigate's picture")
 
 
 @given('Frigate has the video of a person at "Front door"')
@@ -1133,6 +1134,7 @@ def films(camera: str, what: str) -> bool:
         time.sleep(1)
         if requests.get(f"{FRIGATE}/vod/event/{seen}/index.m3u8", timeout=30).ok:
             return True
+    ask_frigate("DELETE", f"events/{seen}")
     return False
 
 
