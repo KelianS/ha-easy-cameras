@@ -115,7 +115,7 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     language: str,
     name: str,
 ) -> None:
-    """Take every screen, in the order the user meets them: one `shoot` each."""
+    """Take every screen a new user can meet, one `shoot` each."""
     home_assistant.ask("config/core/update", language=language)
     installed(home_assistant)
     dialog = home_assistant.texts("config_subentries", language)
@@ -141,6 +141,11 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
         },
     )
 
+    page.goto(f"{HOME_ASSISTANT}/config/repairs")
+    notice = home_assistant.texts("issues", language)["add_page.title"]
+    page.locator("ha-list-item-button", has_text=notice).click()
+    shoot(page, f"{language}/notice", "dialog-repairs-issue a")
+
     page.goto(f"{HOME_ASSISTANT}/config/integrations/integration/easy_cameras")
     page.get_by_role("button", name=dialog["camera.initiate_flow.user"]).click()
     # Every camera of the bench, then "not in the list".
@@ -155,11 +160,20 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     page.keyboard.press("Enter")
     shoot(page, f"{language}/check", "ha-markdown-element img")
 
+    frigate_is_connected(home_assistant, frigate_line)
+    frigate_line.refuse(lambda _: "401 Unauthorized")
     page.get_by_text(dialog["camera.step.check.menu_options.finish"]).click()
+    shoot(page, f"{language}/frigate-account", "input[name=password]")
+
+    page.locator("ha-dialog ha-switch").last.click()
+    page.locator("input[name=username]").press("Enter")
     shoot(page, f"{language}/added", f"{THE_END} a")
     add_the_page(page, f"{language}/add-page")
-    shoot(page, f"{language}/no-frigate", "video")
+    for frigate in home_assistant.entries("frigate"):
+        home_assistant.remove(frigate)
+    shoot(page, f"{language}/no-frigate", "video", "hui-markdown-card")
 
+    frigate_line.mend()
     frigate_is_connected(home_assistant, frigate_line)
     offer = home_assistant.texts("common", language)["send_to_frigate"]
     shoot(page, f"{language}/frigate", "video", f"text={offer}")
