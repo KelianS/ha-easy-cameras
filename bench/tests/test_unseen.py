@@ -3,15 +3,23 @@
 import re
 import time
 
-from conftest import FRIGATE_ACCOUNT, FrigateLine, HomeAssistant, ask_frigate
+from conftest import (
+    FRIGATE_ACCOUNT,
+    FrigateLine,
+    HomeAssistant,
+    ask_frigate,
+    wait_for,
+)
 from test_specs import (
     add_the_camera,
     add_the_page,
+    frigate_has_it_without_recording,
     frigate_is_connected,
     installed,
     nothing_left_to_ask,
     page,
     recording,
+    shows_that_recording_is_off,
     switch_recording,
     under_the_picture,
 )
@@ -64,3 +72,30 @@ def test_page_notice_should_stay_when_the_page_opens_for_someone_else(
     assert home_assistant.notices("add_page") != []
     page(home_assistant)
     assert home_assistant.notices("add_page") == []
+
+
+def test_switch_should_move_back_when_its_press_is_refused(
+    home_assistant: HomeAssistant,
+    frigate_line: FrigateLine,
+    someone_else: HomeAssistant,
+) -> None:
+    installed(home_assistant)
+    add_the_page(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    frigate_has_it_without_recording(home_assistant)
+    shows_that_recording_is_off(home_assistant)
+    before = recording(home_assistant)["last_changed"]
+
+    assert switch_recording(someone_else, "on") is not None
+
+    # The page leaves a switch where it was pressed until the state changes.
+    after = wait_for(
+        lambda: (
+            (shown := recording(home_assistant))["last_changed"] != before
+            and shown["state"] != "unknown"
+            and shown
+        ),
+        "The switch moving back",
+        seconds=10,
+    )
+    assert after["state"] == "off"
