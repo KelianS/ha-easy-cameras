@@ -1,0 +1,17 @@
+# On top of compose.yml, for benches side by side: none takes a port of the computer, and each
+# has a small network of its own. A search knocks on every address of its network, and the
+# kernel the benches share holds 1024 neighbours.
+services:
+  homeassistant:
+    ports: !reset []
+  frigate:
+    ports: !reset []
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 192.0.2.${NET}/28
+  proxy:
+    ipam:
+      config:
+        - subnet: 192.0.2.${PROXY}/28
