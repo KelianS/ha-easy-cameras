@@ -541,7 +541,8 @@ class Camera extends HTMLElement {
   offered() {
     const { offer } = this.about;
     if (!offer) return [];
-    const why = make("p", { textContent: this.word(`offer_${offer}`) });
+    const what = offer === "connect" ? "offer_connect" : "offer";
+    const why = make("p", { textContent: this.word(what) });
     if (offer !== "send") return [why];
     const send = this.helpers.createCardElement({
       type: "button",
