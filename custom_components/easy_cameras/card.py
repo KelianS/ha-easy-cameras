@@ -2,9 +2,11 @@
 
 from typing import Any
 
+from homeassistant.auth.permissions.const import POLICY_READ
 from homeassistant.components import websocket_api
 from homeassistant.config_entries import ConfigSubentry
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers import entity_registry as er
 import voluptuous as vol
 
@@ -25,7 +27,9 @@ def async_setup(hass: HomeAssistant) -> None:
 def _about(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
-    """Return what goes with a camera, whichever of its two pictures was picked."""
+    """Return what goes with a camera, whichever of its entities was picked."""
+    if not connection.user.permissions.check_entity(msg["entity"], POLICY_READ):
+        raise Unauthorized(entity_id=msg["entity"])
     about: dict[str, Any] = {}
     for entry in hass.config_entries.async_entries(DOMAIN):
         about["changes"] = er.async_get(hass).async_get_entity_id(
@@ -33,7 +37,7 @@ def _about(
         )
         for camera in entry.subentries.values():
             known = about_camera(hass, camera)
-            if msg["entity"] in (known["own"], known.get("picture")):
+            if msg["entity"] in map(known.get, ("own", "picture", "answers")):
                 about |= known
                 if not known["kept"]:
                     about["offer"] = _offer(hass, connection.user.is_admin)
