@@ -602,8 +602,9 @@ class Camera extends HTMLElement {
     // Frigate's picture spares the camera.
     const pictures = [state(recording) === "on" && frigates, this.own];
     const picture =
-      state(answers) !== "off" &&
-      pictures.find((entity) => entity && isThere(entity));
+      (state(answers) !== "off" &&
+        pictures.find((entity) => entity && isThere(entity))) ||
+      null;
     this.controls.hidden = !picture;
     this.gone.hidden = !!picture;
     if (this.switch && !this.switch.isAsked) {

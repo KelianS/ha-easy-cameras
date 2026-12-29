@@ -102,6 +102,20 @@ def test_cards_should_all_have_their_words_when_they_open_together(
         expect(arrow).to_have_accessible_name("Turn left")
 
 
+def test_card_should_say_so_when_its_camera_is_gone(
+    home_assistant: HomeAssistant, phone: Page
+) -> None:
+    installed(home_assistant)
+    make_my_dashboard(
+        home_assistant, {"type": f"custom:{CARD}", "entity": "camera.gone"}
+    )
+
+    phone.goto(f"{HOME_ASSISTANT}/{OWN_DASHBOARD}")
+
+    said = phone.get_by_text("Home Assistant has no camera camera.gone.")
+    expect(said).to_be_visible(timeout=OPENS)
+
+
 def counted() -> list[str]:
     """Return the cameras in Frigate's figures."""
     return list(ask_frigate("GET", "stats")["cameras"])
