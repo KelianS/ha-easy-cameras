@@ -27,7 +27,7 @@ tasks:
 
   screens:
     desc: Photograph the product on a new bench, in English and in French, into screens/
-    cmd: "{{.COMPOSE}} up --build --exit-code-from screens screens"
+    cmd: "{{.COMPOSE}} -f bench/screens.yml up --build --exit-code-from screens screens"
 
   up:
     desc: Start the bench to look around, on http://localhost:18123

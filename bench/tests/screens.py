@@ -33,8 +33,8 @@ PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
 # What moves between two runs of the same code. Beside each picture, the same without them
 # tells whether the screen changed: `<screen>.still.png`.
 MOVES = """
-    video, ha-markdown-element img, hui-timestamp-display { visibility: hidden }
-    .stage > video, .day img, .day small { visibility: hidden }
+    hui-timestamp-display, .stage > video { visibility: hidden }
+    .day img, .day small { visibility: hidden }
 """
 ADDRESS = r"\d+(\.\d+){3}"
 FORGET = """(all, moves) => all.forEach(one => {
@@ -82,7 +82,7 @@ def shoot(page: Page, screen: str, *there: str) -> None:
 
 
 def person() -> bytes:
-    """Draw the photo Frigate cuts around a person: nobody walks by a test pattern."""
+    """Draw the photo Frigate cuts around a person: nobody walks by a photograph."""
     photo = Image.new("RGB", (120, 270), "#cfd8dc")
     draw = ImageDraw.Draw(photo)
     draw.ellipse((40, 40, 80, 80), fill="#455a64")
@@ -165,7 +165,7 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     home_assistant.post("services/easy_cameras/send_to_frigate", {})
     [camera] = frigate_cameras()
     has_a_picture(camera)
-    # Nothing walks by a test pattern: Frigate is told what it saw.
+    # Nothing walks by a photograph: Frigate is told what it saw.
     for seen in ("car", "cat"):
         ask_frigate("POST", f"events/{camera}/{seen}/create", json={"duration": 1})
     wait_for(lambda: films(camera, "person"), "The video of the person")
