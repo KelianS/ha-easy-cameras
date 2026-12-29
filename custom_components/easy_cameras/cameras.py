@@ -332,19 +332,22 @@ async def _async_restart(hass: HomeAssistant) -> str | None:
     try:
         # It may have restarted since it was offered.
         await async_see_restart(hass)
-        if not (offers := {notice.issue_id for notice in _restarts_offered(hass)}):
+        if not _restarts_offered(hass):
             return None
+        before = await frigate.async_started(hass, frigate.running(hass))
         await frigate.async_restart(hass, frigate.running(hass))
     except CannotAdd as err:
         return frigate.told(err.reason, "no_answer")
     with suppress(TimeoutError):
         async with asyncio.timeout(BACK_SECONDS):
-            while offers & {notice.issue_id for notice in _restarts_offered(hass)}:
+            while True:
                 await asyncio.sleep(1)
                 with suppress(CannotAdd, TimeoutError):
                     async with asyncio.timeout(LOOK_SECONDS):
-                        await async_see_restart(hass)
-            return None
+                        now = await frigate.async_started(hass, frigate.running(hass))
+                        if now - before > RESTART_SECONDS:
+                            await async_see_restart(hass)
+                            return None
     return "not_back"
 
 

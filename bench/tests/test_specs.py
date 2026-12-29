@@ -60,6 +60,8 @@ NAME = "Front door"
 LARGE, LIGHT = (1280, 720), (640, 360)
 
 PHOTO_COMES_AFTER = 2
+# Longer than Frigate takes to list what it keeps, in seconds.
+KEEPS_WITHIN = 12
 # How often Home Assistant asks Frigate whether it records, in seconds.
 HOME_ASSISTANT_ASKS = 30
 # Longer than Frigate takes to begin with a camera, or to notice that it should.
@@ -1628,7 +1630,10 @@ def told_to_restart_frigate(home_assistant: HomeAssistant) -> None:
 
 
 def a_car_drives_by(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
-    """Have Frigate see a car come and go, and return what it kept of it."""
+    """Have Frigate see a car come and go, and return what it kept of it.
+
+    It lists nothing of a car it keeps neither a photo nor a video of.
+    """
 
     def counted(cars: str) -> bool:
         return known(home_assistant).get("sensor.front_door_car_count") == cars
@@ -1639,7 +1644,14 @@ def a_car_drives_by(home_assistant: HomeAssistant) -> list[dict[str, Any]]:
     finally:
         ask_camera("camera", "no-car")
     wait_for(lambda: counted("0"), "The car gone")
-    return things_seen()
+    # What it keeps is listed while the car is there, and ended apart from the count.
+    for _ in range(KEEPS_WITHIN):
+        kept = things_seen()
+        if kept and all(car["end_time"] for car in kept):
+            return kept
+        time.sleep(1)
+    assert things_seen() == []
+    return []
 
 
 def open_restart(home_assistant: HomeAssistant) -> Dialog:
