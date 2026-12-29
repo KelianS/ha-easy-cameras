@@ -183,21 +183,27 @@ async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
         try:
             await frigate.async_remove(hass, entry, camera.data[CONF_FRIGATE])
         except CannotAdd as err:
-            async_create_issue(
-                hass,
-                DOMAIN,
-                f"still_in_frigate_{camera.subentry_id}",
-                is_fixable=False,
-                is_persistent=False,
-                severity=IssueSeverity.WARNING,
-                translation_key=frigate.told(err.reason, "still_in_frigate"),
-                translation_placeholders={
-                    "name": camera.title,
-                    "camera": camera.data[CONF_FRIGATE],
-                },
-            )
+            name, key = camera.data[CONF_FRIGATE], camera.subentry_id
+            _tell_still_there(hass, err, camera.title, name, key)
     if camera.data[CONF_ONVIF_IS_OURS]:
         await async_remove_entry(hass, camera.data[CONF_ONVIF])
+
+
+@callback
+def _tell_still_there(
+    hass: HomeAssistant, err: CannotAdd, name: str, camera: str, key: str
+) -> None:
+    """Say that a camera that left Home Assistant is to be removed in Frigate."""
+    async_create_issue(
+        hass,
+        DOMAIN,
+        f"still_in_frigate_{key}",
+        is_fixable=False,
+        is_persistent=False,
+        severity=IssueSeverity.WARNING,
+        translation_key=frigate.told(err.reason, "still_in_frigate"),
+        translation_placeholders={"name": name, "camera": camera},
+    )
 
 
 @callback
@@ -225,6 +231,17 @@ async def async_take_back(hass: HomeAssistant, entry: ConfigEntry) -> None:
             left = entry.data[CONF_LEFT]
             _keep_left(hass, entry, {key: left[key] for key in left if key != camera})
             async_delete_issue(hass, DOMAIN, f"left_in_frigate_{camera}")
+
+
+async def async_leave(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Take it out a last time, or say that it is still there."""
+    for camera, about in entry.data.get(CONF_LEFT, {}).items():
+        try:
+            server = frigate.running(hass)
+            await frigate.async_take_back(hass, server, camera, about["host"])
+        except CannotAdd as err:
+            _tell_still_there(hass, err, about["name"], camera, camera)
+        async_delete_issue(hass, DOMAIN, f"left_in_frigate_{camera}")
 
 
 async def async_remove_entry(hass: HomeAssistant, entry_id: str) -> None:
@@ -259,7 +276,8 @@ async def async_look_for(
 ) -> None:
     """Have Frigate look for something else on a camera, or leave it alone.
 
-    Another command that comes meanwhile takes over, and says what fails.
+    Another command that comes meanwhile takes over: what Frigate did not do yet is
+    then no failure.
     """
     name, has, failure = camera.data[CONF_FRIGATE], None, None
     async with frigate.async_command(hass, name) as is_newest:
@@ -275,6 +293,7 @@ async def async_look_for(
     if failure is None:
         # Our switch asks Frigate again then.
         await frigate.async_show_change(hass)
+    is_written = has is not None
     # Frigate may have more of it than it said, or something newer.
     with suppress(CannotAdd):
         watch = await frigate.async_watches(hass, frigate.running(hass), name)
@@ -283,18 +302,16 @@ async def async_look_for(
         _show_one(hass, camera.data, bool(has))
     if failure is None:
         return
-    is_kept = has == kinds
+    is_kept = has == kinds or (is_written and not is_newest())
     if is_kept:
         frigate.show_change(hass)
-    if is_newest():
-        kept = "choice_not_started" if kinds else "choice_not_stopped"
-        raise HomeAssistantError(
-            translation_domain=DOMAIN,
-            translation_key=frigate.told(
-                failure.reason, kept if is_kept else "choice_not_changed"
-            ),
-            translation_placeholders={"name": camera.title},
-        ) from failure
+    raise HomeAssistantError(
+        translation_domain=DOMAIN,
+        translation_key=frigate.told(
+            failure.reason, "choice_not_followed" if is_kept else "choice_not_changed"
+        ),
+        translation_placeholders={"name": camera.title},
+    ) from failure
 
 
 async def async_send_to_frigate(

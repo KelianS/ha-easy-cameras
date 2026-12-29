@@ -338,11 +338,8 @@
     "choice_not_changed": {
       "message": "Frigate n'a pas changé ce qu'il cherche avec la caméra {name}. Frigate tourne-t-il ?"
     },
-    "choice_not_started": {
-      "message": "Votre choix pour la caméra {name} est gardé, mais Frigate n'a pas commencé à l'enregistrer. Validez-le encore dans un moment."
-    },
-    "choice_not_stopped": {
-      "message": "Votre choix pour la caméra {name} est gardé, mais Frigate ne la laisse pas encore tranquille. Validez-le encore dans un moment."
+    "choice_not_followed": {
+      "message": "Votre choix pour la caméra {name} est gardé, mais Frigate n'a pas confirmé qu'il le suit. Validez-le encore dans un moment."
     },
     "frigate_had_it": {
       "message": "Frigate avait déjà la caméra {name} : changez ce qu'il cherche dans Frigate."

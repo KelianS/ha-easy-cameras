@@ -338,11 +338,8 @@
     "choice_not_changed": {
       "message": "Frigate did not change what it looks for with the camera {name}. Is Frigate running?"
     },
-    "choice_not_started": {
-      "message": "Your choice for the camera {name} is saved, but Frigate has not begun to record it. Save it again in a moment."
-    },
-    "choice_not_stopped": {
-      "message": "Your choice for the camera {name} is saved, but Frigate has not left the camera alone yet. Save it again in a moment."
+    "choice_not_followed": {
+      "message": "Your choice for the camera {name} is saved, but Frigate did not confirm that it follows it. Save it again in a moment."
     },
     "frigate_had_it": {
       "message": "Frigate already had the camera {name}: change what it looks for in Frigate."

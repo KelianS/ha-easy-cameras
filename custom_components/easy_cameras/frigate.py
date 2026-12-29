@@ -455,7 +455,8 @@ async def _async_read(
     once another command came: it may ask for the opposite.
     """
     for second in range(READ_SECONDS):
-        if not is_newest():
+        # Told to stop at least once: what came since may not be done, nor say so.
+        if not is_newest() and (on or second):
             return
         if second % 5 == 0:
             await _async_set(hass, entry, camera, "enabled", on=on)

@@ -27,6 +27,7 @@ import probatio
 
 from . import page
 from .cameras import (
+    async_leave,
     async_remove,
     async_send_to_frigate,
     async_take_back,
@@ -182,6 +183,7 @@ async def async_remove_entry(
     async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
     for camera in entry.subentries:
         async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera}")
+    await async_leave(hass, entry)
 
 
 async def _async_updated(hass: HomeAssistant, entry: EasyCamerasConfigEntry) -> None:
