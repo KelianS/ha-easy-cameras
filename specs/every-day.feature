@@ -8,6 +8,11 @@ Feature: Every day, from the Cameras page
     When I add the camera "Front door"
     Then the Cameras page shows "Front door" with its live picture, and a camera has nothing to press but itself
 
+  Scenario: In my own language
+    Given Home Assistant speaks French, and I chose English for myself
+    When I add the camera "Front door"
+    Then the Cameras page speaks to me in English
+
   Scenario: Open a camera
     When I add the camera "Front door"
     And I press "Front door" on the Cameras page

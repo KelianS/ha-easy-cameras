@@ -1037,11 +1037,16 @@ class Camera extends HTMLElement {
 customElements.define(TAG, Camera);
 
 // Home Assistant offers it among the cards, and for any camera chosen there.
+const texts = new URL(import.meta.url).searchParams;
 window.customCards ??= [];
 window.customCards.push({
   type: TAG,
   name: "Easy Cameras",
-  description: new URL(import.meta.url).searchParams.get("description"),
+  // As page.js does.
+  get description() {
+    const { lang } = document.documentElement;
+    return texts.get(`description.${lang}`) ?? texts.get("description.en");
+  },
   preview: true,
   documentationURL: "https://github.com/KelianS/ha-easy-cameras",
   getEntitySuggestion: (_hass, entity) =>
