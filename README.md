@@ -6,7 +6,7 @@
   <img width="30%" align="top" alt="The cameras found on the network" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/add.png">
   <img width="30%" align="top" alt="The picture of the camera, to check" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/check.png">
   <img width="30%" align="top" alt="The Cameras page" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/cameras.png">
-  <br><sub>Photographed on the test bench at every change. Its simulated camera shows a test pattern.</sub>
+  <br><sub>The simulated camera shows a test pattern.</sub>
 </p>
 
 > [!NOTE]
