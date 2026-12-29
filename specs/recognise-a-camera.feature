@@ -48,3 +48,17 @@ Feature: Recognise a camera, and what turns it
     When I add the camera "Front door", a V380
     And I remove "Front door"
     Then V380 Local still has it
+
+  Scenario: A V380 camera whose password V380 Local refuses
+    Given V380 Local is installed
+    When I add the camera "Front door", a V380 that refuses this password
+    Then its live video plays, and it has no arrows in its view
+    And I am told that it refused the password, and to add it in V380 Local myself
+    And the camera refused the password only once
+
+  Scenario: Taken out of V380 Local
+    Given V380 Local is installed
+    When I add the camera "Front door", a V380
+    And I remove it from V380 Local
+    Then it has no arrows in its view
+    And V380 Local does not get it back
