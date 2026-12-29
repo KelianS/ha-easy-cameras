@@ -52,6 +52,9 @@ ANSWER_SECONDS = 60
 # Frigate answers from a copy that can be 5 seconds old, unless asked this way.
 FRESH = {"X-Cache-Bypass": "1"}
 COPY_SECONDS = 5
+
+# Frigate begins to read a camera a few seconds after it accepted it.
+START_SECONDS = 15
 JSON = "application/json"
 
 NO_ACCOUNT = {CONF_USERNAME: "", CONF_PASSWORD: "", CONF_VERIFY_SSL: True}
@@ -192,6 +195,9 @@ async def async_add(
                 "cameras": {
                     camera: {
                         "friendly_name": name,
+                        # Said even so: Frigate would start it as it last left a
+                        # camera of that name.
+                        "enabled": True,
                         "ffmpeg": {
                             "inputs": [
                                 {
@@ -214,16 +220,29 @@ async def async_add(
     except CannotAdd:
         await _async_forget_relays(hass, entry, relays)
         raise
-    # Said once more: Frigate remembers what a camera of that name was last asked,
-    # and its own switches show a camera that records as off.
+    # Said once more: Frigate's own switches show a camera that records as off.
     with suppress(CannotAdd):
-        # With nothing to look for, Frigate does not even read the camera. It could not
-        # be told to begin if it was added that way.
+        if not looks_for:
+            # With nothing to look for, Frigate does not even read the camera. It
+            # could not be told to begin if it was added that way, and does not hear
+            # it should stop before it began.
+            await _async_begun(hass, entry, camera)
         await _async_set(hass, entry, camera, "enabled", on=bool(looks_for))
         for kept in ("recordings", "snapshots"):
             await _async_set(hass, entry, camera, kept, on=True)
     await _async_show_change(hass, entry)
     return camera, True
+
+
+async def _async_begun(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> None:
+    """Return once Frigate reads a camera it just took, or should have."""
+    with suppress(TimeoutError):
+        async with asyncio.timeout(START_SECONDS):
+            while True:
+                relays = await _async_ask(hass, entry, "get", "go2rtc/streams")
+                if relays.get(camera, {}).get("consumers"):
+                    return
+                await asyncio.sleep(0.5)
 
 
 async def async_remove(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> None:

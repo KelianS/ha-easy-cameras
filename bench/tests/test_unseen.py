@@ -4,7 +4,14 @@ import re
 import time
 
 from camera_view import open_view, recording, switch_recording
-from conftest import FRIGATE_ACCOUNT, FrigateLine, HomeAssistant, ask_frigate
+from conftest import (
+    FRIGATE_ACCOUNT,
+    FrigateLine,
+    HomeAssistant,
+    ask_frigate,
+    frigate_cameras,
+    wait_for,
+)
 from playwright.sync_api import Page, expect
 from test_specs import (
     add_the_camera,
@@ -15,6 +22,8 @@ from test_specs import (
     installed,
     nothing_left_to_ask,
     page,
+    readers_of_the_small_picture,
+    remove_it,
 )
 
 
@@ -87,3 +96,19 @@ def test_choice_should_have_no_button_when_who_looks_is_not_an_administrator(
     expect(view.get_by_role("button", name="Frigate looks for")).to_have_count(0)
     refused = someone_else.answer("easy_cameras/look_for", entity=switch, kinds=[])
     assert refused["error"]["code"] == "unauthorized"
+
+
+def test_camera_should_be_read_when_one_of_its_name_was_at_rest(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant)
+    remove_it(home_assistant)
+    wait_for(
+        lambda: "front_door" not in frigate_cameras(), "Frigate without the camera"
+    )
+
+    add_the_camera(home_assistant, "people")
+
+    wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
