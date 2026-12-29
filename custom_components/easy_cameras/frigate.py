@@ -14,10 +14,12 @@ from urllib.parse import quote
 from aiohttp import (
     ClientConnectorCertificateError,
     ClientError,
+    ClientResponse,
     ClientSession,
     ClientTimeout,
     DummyCookieJar,
 )
+from aiohttp.hdrs import WWW_AUTHENTICATE
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
     ConfigEntry,
@@ -31,6 +33,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_CLOSE,
 )
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
+from homeassistant.core import DOMAIN as HOMEASSISTANT_DOMAIN
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_create_clientsession
@@ -49,16 +52,24 @@ ANSWER_SECONDS = 60
 
 # Frigate answers from a copy that can be 5 seconds old, unless asked this way.
 FRESH = {"X-Cache-Bypass": "1"}
+JSON = "application/json"
 
 NO_ACCOUNT = {CONF_USERNAME: "", CONF_PASSWORD: "", CONF_VERIFY_SSL: True}
 
 # Why Frigate keeps us out, until the user signs in to it in our own form.
 KEPT_OUT = ("frigate_account", "frigate_certificate", "frigate_refused")
 
+# Why it does whatever the user types: a proxy asks for an account of its own.
+BEHIND_ANOTHER = "frigate_behind_another"
+
+NOT_ADMINISTRATOR = "not_administrator"
+
 
 def told(reason: str, otherwise: str) -> str:
     """Return what tells the user why Frigate did not do what a press asked."""
-    return "frigate_kept_out" if reason in KEPT_OUT else otherwise
+    if reason in KEPT_OUT:
+        return "frigate_kept_out"
+    return reason if reason in (BEHIND_ANOTHER, NOT_ADMINISTRATOR) else otherwise
 
 
 @dataclass
@@ -190,7 +201,12 @@ async def _async_show_change(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
     Only once Frigate took or lost a camera of ours, because the user said so.
     """
-    await hass.config_entries.async_reload(entry.entry_id)
+    await hass.services.async_call(
+        HOMEASSISTANT_DOMAIN,
+        "reload_config_entry",
+        {"entry_id": entry.entry_id},
+        blocking=True,
+    )
 
 
 async def async_watches(
@@ -204,7 +220,7 @@ async def async_watches(
 
 
 async def async_keep(
-    hass: HomeAssistant, entry: ConfigEntry, camera: str
+    hass: HomeAssistant, entry: ConfigEntry, camera: str, is_admin: bool
 ) -> int | None:
     """Write that Frigate keeps what a camera sees: our first version did not.
 
@@ -216,6 +232,8 @@ async def async_keep(
     # Frigate refuses to record without.
     if found["record"]["enabled_in_config"]:
         return None
+    if not is_admin:
+        raise CannotAdd(NOT_ADMINISTRATOR)
     started = await async_started(hass, entry)
     # The recording last: if anything fails before, the next press starts again.
     for kept in ("snapshots", "record"):
@@ -320,13 +338,21 @@ def clips(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
 
 def device_id(hass: HomeAssistant, entry: ConfigEntry, camera: str) -> str | None:
     """Return Frigate's device for a camera."""
+    device = _device(hass, entry, f"{entry.entry_id}:{camera}")
+    return device.id if device else None
+
+
+def _device(
+    hass: HomeAssistant, entry: ConfigEntry, name: str
+) -> dr.DeviceEntry | None:
+    """Find a device of Frigate's integration, by the name it gives it for good."""
     return next(
         (
-            device.id
+            device
             for device in dr.async_entries_for_config_entry(
                 dr.async_get(hass), entry.entry_id
             )
-            if (FRIGATE, f"{entry.entry_id}:{camera}") in device.identifiers
+            if (FRIGATE, name) in device.identifiers
         ),
         None,
     )
@@ -463,12 +489,28 @@ async def _async_token(
                 timeout=ClientTimeout(total=ANSWER_SECONDS),
             ) as answer:
                 if answer.status == HTTPStatus.UNAUTHORIZED:
+                    # Frigate says why in its own way, a proxy in another.
+                    if _asks_for_another(answer) or answer.content_type != JSON:
+                        raise CannotAdd(BEHIND_ANOTHER)
                     line.token, line.refused = None, dict(account)
                     raise CannotAdd("frigate_refused")
                 answer.raise_for_status()
                 line.token = answer.cookies["frigate_token"].value
                 line.account, line.refused = dict(account), None
         return line.token
+
+
+def _asks_for_another(answer: ClientResponse) -> bool:
+    """Whether the account asked for is a proxy's: Frigate never asks this way."""
+    return WWW_AUTHENTICATE in answer.headers
+
+
+def _address(hass: HomeAssistant, entry: ConfigEntry) -> URL:
+    """Return where Frigate is, as its integration shows it on its device."""
+    device = _device(hass, entry, entry.entry_id)
+    if device is None or device.configuration_url is None:
+        raise CannotAdd("frigate")
+    return URL(device.configuration_url)
 
 
 async def _async_ask(
@@ -494,11 +536,12 @@ async def _async_ask(
         (kept for our in ours if (kept := our.data.get(CONF_FRIGATE_ACCOUNT))),
         NO_ACCOUNT,
     )
-    line, reason, token = _line(hass), "frigate", None
+    line, token = _line(hass), None
     try:
-        server = URL(entry.data["url"])
+        server = _address(hass, entry)
         # Frigate's pass lasts a day: when it has ended, once more with a new one.
         for _ in range(2):
+            reason = "frigate"
             token = await _async_token(line, server, account, token, bool(typed))
             async with line.session.request(
                 method,
@@ -516,15 +559,18 @@ async def _async_ask(
                     reason = "frigate_refused"
                 if answer.status != HTTPStatus.UNAUTHORIZED:
                     break
+                if _asks_for_another(answer):
+                    reason = BEHIND_ANOTHER
+                    break
                 reason = "frigate_refused" if token else "frigate_account"
                 if not token:
                     break
     except CannotAdd as err:
-        reason, failure = err.reason, "refused the account"
+        reason = failure = err.reason
     except ClientConnectorCertificateError:
         reason, failure = "frigate_certificate", "certificate not trusted"
     except (ClientError, TimeoutError, KeyError, ValueError) as err:
-        failure = type(err).__name__
+        reason, failure = "frigate", type(err).__name__
     LOGGER.log(
         logging.DEBUG if quietly else logging.WARNING,
         "Frigate did not take %s %s: %s",

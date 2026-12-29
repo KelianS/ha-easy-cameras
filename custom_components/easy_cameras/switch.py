@@ -60,7 +60,9 @@ class Recording(SwitchEntity):
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Record, and say so when Frigate only half does until it restarts."""
         # Said before the rest: what was written stays, even if the rest fails.
-        if started := await self._async_ask(frigate.async_keep):
+        if started := await self._async_ask(
+            frigate.async_keep, is_admin=await self._async_by_an_administrator()
+        ):
             ir.async_create_issue(
                 self.hass,
                 DOMAIN,
@@ -73,6 +75,13 @@ class Recording(SwitchEntity):
                 translation_placeholders={"name": self._camera.title},
             )
         await self._async_ask(frigate.async_record, on=True)
+
+    async def _async_by_an_administrator(self) -> bool:
+        """Whether who pressed may change Frigate's settings: an automation may."""
+        if self._context is None or self._context.user_id is None:
+            return True
+        user = await self.hass.auth.async_get_user(self._context.user_id)
+        return user is not None and user.is_admin
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         """Stop Frigate from looking at the camera: nothing of it is kept."""
