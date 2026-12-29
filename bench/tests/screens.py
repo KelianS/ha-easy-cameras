@@ -26,9 +26,10 @@ PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
 
 # What moves between two runs of the same code. Beside each picture, the same without them
 # tells whether the screen changed: `<screen>.still.png`.
-MOVES = """video, ha-markdown-element img, hui-timestamp-display, .day img, .day small {
-    visibility: hidden
-}"""
+MOVES = """
+    video, ha-markdown-element img, hui-timestamp-display { visibility: hidden }
+    .stage > video, .day img, .day small { visibility: hidden }
+"""
 ADDRESS = r"\d+(\.\d+){3}"
 FORGET = """(all, moves) => all.forEach(one => {
     one.textContent = one.textContent.replace(RegExp(moves), "")
