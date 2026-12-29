@@ -31,7 +31,7 @@ The camera is then in Home Assistant, in Frigate if you use it, and on a ready-m
 Everything happens inside Home Assistant, with its own screens and one card of Easy Cameras, to look
 at a camera. There is no separate app, no embedded web page and no extra account.
 
-## Every day
+## Features
 
 <p align="center">
   <img width="30%" align="top" alt="One camera: live, with its arrows and its recording" src="https://raw.githubusercontent.com/KelianS/ha-easy-cameras/screens/main/en/view.png">
@@ -75,7 +75,7 @@ hides one of the two pictures of a camera that Frigate has, so that you see it o
 - [x] Test bench: Home Assistant, Frigate and a simulated camera
 - [x] Add an ONVIF camera from start to finish
 - [ ] Tapo and iCSee cameras, and hide the picture where the camera itself can
-- [x] Every day, from the Cameras page: turn the camera, last thing seen, clips, recording, what to look for
+- [x] The Cameras page: turn the camera, last thing seen, clips, recording, what to look for
 - [ ] V380 cameras
 - [ ] Release on the Home Assistant Marketplace
 
