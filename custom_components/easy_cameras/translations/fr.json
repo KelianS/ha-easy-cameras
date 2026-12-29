@@ -311,7 +311,7 @@
       "message": "Frigate doit d'abord être réglé pour enregistrer la caméra {name}. Demandez à un administrateur de Home Assistant d'activer l'enregistrement une première fois."
     },
     "nothing_chosen": {
-      "message": "Choisissez d'abord ce que Frigate doit chercher avec la caméra {name} : ouvrez-la depuis la page Caméras."
+      "message": "Choisissez d'abord ce que Frigate doit chercher avec la caméra {name}, dans sa vue de la page Caméras."
     },
     "unknown_kind": {
       "message": "Frigate ne connaît pas une des choses qu'on lui demande de chercher. Choisissez dans la liste."

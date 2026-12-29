@@ -808,8 +808,8 @@ def switch_on_what_looks_for_nothing(
 @then("I am told to choose first what it looks for")
 def told_to_choose_first(phone: Page, refusal: str | None) -> None:
     assert refusal == (
-        f"Choose first what Frigate should look for with the camera {NAME}: "
-        "open it from the Cameras page."
+        f"Choose first what Frigate should look for with the camera {NAME}, "
+        "in its view on the Cameras page."
     )
     # Which is there already, under the switch.
     expect(phone.get_by_role("button", name="Frigate looks for")).to_be_visible()

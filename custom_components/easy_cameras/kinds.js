@@ -10,22 +10,26 @@ const DOMAIN = "easy_cameras";
 const STYLE = `
   dialog {
     box-sizing: border-box; width: min(420px, 100vw - 32px);
-    max-height: calc(100dvh - 32px); padding: 24px; overflow: auto;
+    max-height: calc(100dvh - 32px); padding: 24px 24px 0; overflow: auto;
     border: 0; border-radius: 24px; font: inherit;
     color: var(--primary-text-color);
     background: var(--ha-card-background, var(--card-background-color, #fff));
   }
   ::backdrop { background: rgb(0 0 0 / .5) }
+  form { background: inherit }
   h2 { margin: 0; font-size: 1.4em; font-weight: 400 }
   p { margin: 12px 0; line-height: 1.5; color: var(--secondary-text-color) }
-  [role=alert] { color: var(--error-color); margin: 0 }
+  [role=alert] { flex: 1 0 100%; color: var(--error-color); margin: 0 }
   label, summary {
     display: flex; align-items: center; gap: 16px; min-height: 44px;
     cursor: pointer;
   }
   summary { color: var(--primary-color); font-weight: 500 }
   input { width: 20px; height: 20px; margin: 0; accent-color: var(--primary-color) }
-  div { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px }
+  div { /* Within reach, however long the list. */
+    position: sticky; bottom: 0; background: inherit; padding: 16px 0 24px;
+    display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0 8px;
+  }
   button {
     font: inherit; font-weight: 500; min-height: 44px; padding: 0 20px;
     border: 0; border-radius: 22px; cursor: pointer;
@@ -92,7 +96,7 @@ async function ask(hass, entity) {
         ...known.others.map(choice),
       ),
     );
-  form.append(alert, make("div", {}, cancel, ...(known.error ? [] : [save])));
+  form.append(make("div", {}, alert, cancel, ...(known.error ? [] : [save])));
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();

@@ -311,7 +311,7 @@
       "message": "Frigate must first be set to record the camera {name}. Ask an administrator of Home Assistant to switch the recording on once."
     },
     "nothing_chosen": {
-      "message": "Choose first what Frigate should look for with the camera {name}: open it from the Cameras page."
+      "message": "Choose first what Frigate should look for with the camera {name}, in its view on the Cameras page."
     },
     "unknown_kind": {
       "message": "Frigate does not know something it was asked to look for. Pick from the list."
