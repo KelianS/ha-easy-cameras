@@ -1,5 +1,6 @@
 """Play the scenarios of specs/. A step checks all that its sentence says."""
 
+import base64
 from collections.abc import Callable
 from datetime import datetime
 import io
@@ -32,6 +33,7 @@ from PIL import Image
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 import requests
+import yaml
 
 ACCOUNT = {"username": "fixture-user", "password": PASSWORD}
 NAME = "Front door"
@@ -40,6 +42,42 @@ NAME = "Front door"
 LARGE, LIGHT = (1280, 720), (640, 360)
 
 PHOTO_COMES_AFTER = 2
+
+MY_DAYS = 45
+# What someone who knows Frigate writes in it.
+MY_FRIGATE = f"""\
+# My notes on this house.
+mqtt:
+  host: mosquitto
+detectors:
+  cpu:
+    type: cpu
+record:
+  detections:
+    retain:
+      days: {MY_DAYS} # Not the 10 days Frigate starts with.
+go2rtc:
+  streams:
+    garden:
+      - rtsp://v380:554/live/ch00_1
+cameras:
+  garden:
+    friendly_name: Garden
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/garden
+          input_args: preset-rtsp-restream
+          roles: [detect]
+    motion:
+      # The neighbour's tree.
+      mask:
+        tree:
+          coordinates: 0,0,0.2,0,0.2,0.3,0,0.3
+    zones:
+      gate:
+        coordinates: 0.5,0.5,0.9,0.5,0.9,0.9,0.5,0.9
+version: 0.18-0
+"""
 
 scenarios("/specs")
 
@@ -92,6 +130,7 @@ def offers_the_page(home_assistant: HomeAssistant) -> None:
     assert 'strategyType: "dashboard"' in listed
     assert f'define("ll-strategy-dashboard-{STRATEGY}"' in script.text
     # And once added, it has something to show.
+    home_assistant.add_cameras_page()
     assert "markdown" in [card["type"] for card in page(home_assistant)]
 
 
@@ -104,6 +143,9 @@ def no_longer_offers_the_page() -> None:
 def told_how_to_add_the_page(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     # Where the dialog ends, and in a notice for who closed it without reading.
     where = f"camera.create_entry.{dialog.screen['description']}"
+    [script] = offered()
+    listed = requests.get(f"{HOME_ASSISTANT}{script}", timeout=30).text
+    [name] = re.findall(r'name: "(.+)"', listed)
     [notice] = home_assistant.notices("add_page")
     for text, links in (
         (
@@ -116,15 +158,22 @@ def told_how_to_add_the_page(home_assistant: HomeAssistant, dialog: Dialog) -> N
         ),
     ):
         assert "Settings > Dashboards" in text
-        assert "pick **Easy Cameras** at the bottom, then **Create**" in text
+        assert f"pick **{name}** at the bottom, then **Create**" in text
         assert "press **Add dashboard**" in text
-        assert ' href="/config/lovelace/dashboards" ' in text.format(**links)
+        # With this target, the link loads Home Assistant anew, with our script.
+        assert '<a href="/config/lovelace/dashboards" target="_top">' in text.format(
+            **links
+        )
 
 
+@given("the Cameras page is in my menu")
 @when("I add it from Home Assistant's dashboards")
 def add_the_page(home_assistant: HomeAssistant) -> None:
-    page(home_assistant)
-    # Opened once: nothing is left to tell.
+    home_assistant.add_cameras_page()
+
+
+@then("I am no longer told to add it")
+def no_longer_told_to_add_it(home_assistant: HomeAssistant) -> None:
     assert home_assistant.notices("add_page") == []
 
 
@@ -317,7 +366,50 @@ def add_it_without_easy_cameras(home_assistant: HomeAssistant) -> None:
 
 @then("Home Assistant shows my camera")
 def shows_my_camera(home_assistant: HomeAssistant) -> None:
+    def shown() -> bool:
+        [camera] = home_assistant.cameras()
+        return camera["state"] != "unavailable"
+
+    wait_for(shown, "The camera")
     assert len(home_assistant.visible_cameras()) == 1
+    # Not a camera of Frigate's: the one just added.
+    [entry] = home_assistant.entries("onvif")
+    [camera] = home_assistant.cameras()
+    known = home_assistant.ask(
+        "config/entity_registry/get", entity_id=camera["entity_id"]
+    )
+    assert known["config_entry_id"] == entry["entry_id"]
+
+
+@then('Home Assistant calls it "Front door"')
+def calls_it_by_its_name(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.visible_cameras() == [NAME]
+
+
+@when("I give Home Assistant the new address of the camera")
+def give_its_new_address(home_assistant: HomeAssistant) -> None:
+    [entry] = home_assistant.entries("onvif")
+    # The simulated camera also answers to its name.
+    dialog = Dialog(
+        home_assistant,
+        "config/config_entries/flow",
+        "onvif",
+        entry_id=entry["entry_id"],
+    )
+    dialog.answer(host="camera", port=2020, **ACCOUNT)
+    assert dialog.screen["reason"] == "reconfigure_successful", dialog.screen
+    wait_for(
+        lambda: "http://camera:2020" in home_assistant.links("onvif"),
+        "Home Assistant reading the camera there",
+    )
+
+
+@then('Frigate looks for "Front door" at that address')
+def frigate_looks_at_that_address() -> None:
+    frigate_looks_for_people("small")
+    relays = ask_frigate("GET", "config/raw_paths")["go2rtc"]["streams"]
+    sources = [urlsplit(source) for [source] in relays.values()]
+    assert [source.hostname for source in sources] == ["camera", "camera"]
 
 
 @then("Home Assistant has my camera only once")
@@ -440,6 +532,11 @@ def offers_to_send(home_assistant: HomeAssistant) -> dict[str, Any]:
     return offer
 
 
+@when("I send my cameras to Frigate")
+def send_to_frigate(home_assistant: HomeAssistant) -> None:
+    accept(home_assistant, offers_to_send(home_assistant))
+
+
 @when("I accept")
 def accept(home_assistant: HomeAssistant, offer: dict[str, Any]) -> None:
     action = offer["tap_action"]["perform_action"].replace(".", "/")
@@ -501,6 +598,48 @@ def asked_to_turn_left() -> None:
 def add_a_camera_that_cannot_turn(home_assistant: HomeAssistant) -> None:
     ask_camera("camera", "fixed")
     add_the_camera(home_assistant)
+
+
+@when("I add a camera that does not answer every question", target_fixture="dialog")
+def add_a_camera_that_is_shy(home_assistant: HomeAssistant) -> Dialog:
+    ask_camera("camera", "shy")
+    dialog = add_the_camera(home_assistant)
+    assert dialog.screen["type"] == "create_entry", dialog.screen
+    return dialog
+
+
+@when("the camera answers every question")
+def camera_answers_every_question() -> None:
+    ask_camera("camera", "on")
+
+
+@when("I let Easy Cameras ask it again", target_fixture="dialog")
+def let_it_ask_again(home_assistant: HomeAssistant) -> Dialog:
+    assert noticed(home_assistant, "ask_cameras", "names", "title") == (
+        "Easy Cameras has a question for {names}"
+    )
+    [notice] = home_assistant.notices("ask_cameras")
+    dialog = Dialog(
+        home_assistant,
+        "repairs/issues/fix",
+        "easy_cameras",
+        issue_id=notice["issue_id"],
+    )
+    assert (dialog.screen["type"], dialog.screen["data_schema"]) == ("form", [])
+    dialog.answer()
+    return dialog
+
+
+@then("I am told that it still does not answer")
+def told_that_it_still_does_not_answer(
+    home_assistant: HomeAssistant, dialog: Dialog
+) -> None:
+    place = f"ask_cameras.fix_flow.abort.{dialog.screen['reason']}"
+    told = home_assistant.texts("issues")[place]
+    assert told.format(**dialog.screen["description_placeholders"]).startswith(
+        f"No answer from {NAME}."
+    )
+    assert home_assistant.notices("ask_cameras") != []
 
 
 @then("it has no arrows on the Cameras page")
@@ -573,6 +712,8 @@ def switch_recording(home_assistant: HomeAssistant, way: str) -> str | None:
 def switch_recording_off(
     home_assistant: HomeAssistant, frigate_line: FrigateLine
 ) -> str | None:
+    # Frigate reads the small picture until then: that is where it looks for people.
+    wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
     refusal = switch_recording(home_assistant, "off")
     assert (refusal is not None) is frigate_line.is_cut, refusal
     return refusal
@@ -784,7 +925,7 @@ def remove_it(home_assistant: HomeAssistant) -> None:
 @given("Frigate is connected to Home Assistant")
 @when("I connect Frigate to Home Assistant")
 def frigate_is_connected(
-    home_assistant: HomeAssistant, frigate_line: FrigateLine
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, **account: str
 ) -> None:
     if not home_assistant.entries("mqtt"):
         messages = home_assistant.open("mqtt")
@@ -794,8 +935,14 @@ def frigate_is_connected(
             other_settings={"set_client_cert": False, "set_ca_cert": "off"},
         )
         assert messages.screen["type"] == "create_entry", messages.screen
+    # Frigate's integration starts without its figures while Frigate still counts
+    # a camera of the scenario before.
+    wait_for(
+        lambda: not ask_frigate("GET", "stats")["cameras"],
+        "Frigate forgetting the cameras it had",
+    )
     frigate = home_assistant.open("frigate")
-    frigate.answer(url=f"http://tests:{frigate_line.PORT}")
+    frigate.answer(url=f"http://tests:{frigate_line.PORT}", **account)
     assert frigate.screen["type"] == "create_entry", frigate.screen
 
 
@@ -846,17 +993,52 @@ def frigate_asks_for_an_account(
     ask_frigate("POST", "users", json=FRIGATE_ACCOUNT | {"role": "admin"})
     [entry] = home_assistant.entries("frigate")
     home_assistant.remove(entry)
-    # Frigate's integration starts without its figures while Frigate still counts
-    # a camera of the scenario before.
-    wait_for(
-        lambda: not ask_frigate("GET", "stats")["cameras"],
-        "Frigate forgetting the cameras it had",
-    )
     frigate = home_assistant.open("frigate")
     frigate.answer(url=guarded, validate_ssl=False, **FRIGATE_ACCOUNT)
     assert frigate.screen["type"] == "create_entry", frigate.screen
     [entry] = home_assistant.entries("frigate")
     assert entry["state"] == "loaded"
+
+
+@given("Frigate is behind another sign-in")
+def frigate_is_behind_another_sign_in(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    proxy = {"username": "proxy", "password": "fixture-proxy-pass"}
+    account = base64.b64encode(":".join(proxy.values()).encode()).decode()
+    frigate_line.refuse(
+        lambda asked: (
+            None
+            if f"Basic {account}" in asked
+            else '401 Unauthorized\r\nWWW-Authenticate: Basic realm="proxy"'
+        )
+    )
+    [entry] = home_assistant.entries("frigate")
+    home_assistant.remove(entry)
+    frigate_is_connected(home_assistant, frigate_line, auth_mode="basic", **proxy)
+    [entry] = home_assistant.entries("frigate")
+    assert entry["state"] == "loaded"
+
+
+@then("I am told that Easy Cameras cannot pass that sign-in")
+def told_of_the_other_sign_in(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    [reason] = dialog.screen["errors"].values()
+    assert home_assistant.texts("config_subentries")[f"camera.error.{reason}"] == (
+        "Another sign-in stands in front of Frigate, and Easy Cameras cannot pass it."
+    )
+    # Whatever is typed, it is not the account that is wrong.
+    type_frigates_account(dialog)
+    assert list(dialog.screen["errors"].values()) == [reason]
+    assert frigate_cameras() == {}
+
+
+@when("Frigate starts to ask for an account")
+def frigate_starts_to_ask(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    # Not before the page shows what Frigate said of the camera it just took.
+    assert recording(home_assistant)["state"] == "on"
+    frigate_line.refuse(lambda _: "401 Unauthorized")
 
 
 @then("I am asked for Frigate's account")
@@ -866,26 +1048,37 @@ def asked_for_frigates_account(home_assistant: HomeAssistant, dialog: Dialog) ->
         "frigate_account",
     )
     asked = [field["name"] for field in dialog.screen["data_schema"]]
-    assert asked == ["username", "password", "verify_ssl"]
+    assert asked == ["username", "password", "verify_ssl", "without_frigate"]
     texts = home_assistant.texts("config_subentries")
     assert texts["camera.step.frigate_account.title"] == "Sign in to Frigate"
-    # Frigate made its certificate itself: said first, with what to untick.
-    [reason] = dialog.screen["errors"].values()
-    assert reason == "frigate_certificate"
-    assert "untick" in texts[f"camera.error.{reason}"]
     # Nothing that Frigate's integration signed in with was borrowed.
     assert frigate_cameras() == {}
+
+
+@then("I am told that its certificate is not trusted")
+def told_of_the_certificate(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    [reason] = dialog.screen["errors"].values()
+    told = home_assistant.texts("config_subentries")[f"camera.error.{reason}"]
+    assert told.startswith("Home Assistant does not trust Frigate's certificate.")
+    assert "untick" in told
+    # And again to who only types the account.
+    dialog.answer(**FRIGATE_ACCOUNT)
+    assert list(dialog.screen["errors"].values()) == [reason]
 
 
 def type_frigates_account(dialog: Dialog, **account: str) -> None:
     dialog.answer(**FRIGATE_ACCOUNT | account, verify_ssl=False)
 
 
-@when("I type it")
+@when("I type it, and untick the check of the certificate")
 def type_it(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     type_frigates_account(dialog)
     assert dialog.screen["type"] == "create_entry", dialog.screen
-    # Asked once: Home Assistant's own pages no longer ask for it.
+    nothing_left_to_ask(home_assistant)
+
+
+def nothing_left_to_ask(home_assistant: HomeAssistant) -> None:
+    """Make sure Home Assistant's own pages do not ask for Frigate's account."""
     assert [
         asked
         for asked in home_assistant.ask("config_entries/flow/progress")
@@ -893,7 +1086,7 @@ def type_it(home_assistant: HomeAssistant, dialog: Dialog) -> None:
     ] == []
 
 
-@when("I type a wrong one")
+@when("I type a wrong one, and untick the check of the certificate")
 def type_a_wrong_one(dialog: Dialog) -> None:
     type_frigates_account(dialog, password="wrong")
 
@@ -916,13 +1109,19 @@ def frigate_stops_answering(
     frigate_line.cut()
 
 
-@then('Frigate looks for people in the small picture of "Front door"')
-def frigate_looks_for_people() -> None:
+@then(
+    parsers.re(
+        'Frigate looks for people in the (?P<size>small|large) picture of "Front door"'
+    )
+)
+def frigate_looks_for_people(size: str) -> None:
     camera = frigate_cameras()["front_door"]
     assert camera["friendly_name"] == NAME
     assert camera["detect"]["enabled"]
     assert "person" in camera["objects"]["track"]
-    assert (camera["detect"]["width"], camera["detect"]["height"]) == LIGHT
+    assert (camera["detect"]["width"], camera["detect"]["height"]) == (
+        LIGHT if size == "small" else LARGE
+    )
     wait_for(
         lambda: (
             ask_frigate("GET", "stats")["cameras"]
@@ -990,15 +1189,54 @@ def frigate_no_longer_records() -> None:
     assert not frigate_cameras()["front_door"]["enabled"]
 
 
+def readers_of_the_small_picture() -> list[Any] | None:
+    """Return who reads the picture where Frigate looks for people."""
+    return ask_frigate("GET", "go2rtc/streams")["front_door_light"]["consumers"]
+
+
 @then('Frigate no longer looks for people on "Front door"')
 def frigate_no_longer_looks_for_people() -> None:
-    # It had one reader on the small picture, where it looked for them.
     wait_for(
-        lambda: (
-            not ask_frigate("GET", "go2rtc/streams")["front_door_light"]["consumers"]
-        ),
-        "Frigate leaving the small picture",
+        lambda: not readers_of_the_small_picture(), "Frigate leaving the small picture"
     )
+
+
+@given("Frigate has settings of my own", target_fixture="mine")
+def frigate_has_my_settings() -> dict[str, Any]:
+    # As typed in Frigate's own editor, then taken as when Frigate starts.
+    ask_frigate(
+        "POST",
+        "config/save",
+        params={"save_option": "saveonly"},
+        headers={"Content-Type": "text/plain"},
+        data=MY_FRIGATE,
+    )
+    change_frigate("garden", "add", {"friendly_name": "Garden"})
+    wait_for(
+        lambda: "garden" in ask_frigate("GET", "stats")["cameras"],
+        "Frigate reading my camera",
+    )
+    return frigates_file()
+
+
+def frigates_file() -> dict[str, Any]:
+    """Return what the user reads in Frigate's file."""
+    return yaml.safe_load(ask_frigate("GET", "config/raw"))
+
+
+@then("Frigate still has my settings")
+def frigate_still_has_my_settings(mine: dict[str, Any]) -> None:
+    now = frigates_file()
+    # Without what Easy Cameras added, not a word changed.
+    del now["cameras"]["front_door"]
+    for relay in ("front_door", "front_door_light"):
+        del now["go2rtc"]["streams"][relay]
+    assert now == mine
+    # And Frigate goes by it.
+    garden = frigate_cameras()["garden"]
+    assert list(garden["zones"]) == ["gate"]
+    assert list(garden["motion"]["mask"]) == ["tree"]
+    assert garden["record"]["detections"]["retain"]["days"] == MY_DAYS
 
 
 @then('Home Assistant shows "Front door" only once')
@@ -1026,9 +1264,14 @@ def frigate_did_not_take_it(dialog: Dialog) -> None:
 
 
 @when("I go on without Frigate")
-def go_on_without_frigate(dialog: Dialog) -> None:
-    dialog.choose("without_frigate")
+def go_on_without_frigate(home_assistant: HomeAssistant, dialog: Dialog) -> None:
+    if dialog.screen["type"] == "menu":
+        dialog.choose("without_frigate")
+    else:
+        dialog.answer(without_frigate=True)
     assert dialog.screen["type"] == "create_entry"
+    nothing_left_to_ask(home_assistant)
+    assert frigate_cameras() == {}
 
 
 @then("Frigate no longer has it")
@@ -1037,24 +1280,73 @@ def frigate_no_longer_has_it() -> None:
     assert ask_frigate("GET", "config")["go2rtc"]["streams"] == {}
 
 
-def noticed(home_assistant: HomeAssistant, notice: str) -> str:
+def noticed(
+    home_assistant: HomeAssistant,
+    notice: str,
+    whom: str = "name",
+    part: str = "description",
+) -> str:
     """Return the words of a notice Home Assistant shows about the camera."""
 
     def cameras() -> list[str]:
         return [
-            shown["translation_placeholders"]["name"]
+            shown["translation_placeholders"][whom]
             for shown in home_assistant.notices(notice)
         ]
 
     assert wait_for(cameras, "The notice") == [NAME]
-    return home_assistant.texts("issues")[f"{notice}.description"]
+    return home_assistant.texts("issues")[f"{notice}.{part}"]
 
 
-@then("I am told that Frigate still has it")
-def told_that_frigate_still_has_it(home_assistant: HomeAssistant) -> None:
-    noticed(home_assistant, "still_in_frigate")
+@then(
+    parsers.re(
+        "I am told that Frigate still has it"
+        "(?P<asked>, and that it asked for an account)?"
+    )
+)
+def told_that_frigate_still_has_it(
+    home_assistant: HomeAssistant, asked: str | None
+) -> None:
+    notice = "frigate_kept_out" if asked else "still_in_frigate"
+    assert noticed(home_assistant, notice, part="title").startswith(
+        "Frigate still has the camera"
+    )
+    why = "asked Easy Cameras to sign in" if asked else "did not answer"
+    assert f"Frigate {why} when you removed it." in noticed(home_assistant, notice)
+    assert list(frigate_cameras()) == ["front_door"]
+
+
+@then('Home Assistant shows its own picture of "Front door" again, beside Frigate\'s')
+def shows_both_pictures(home_assistant: HomeAssistant) -> None:
+    assert home_assistant.visible_cameras() == [NAME, NAME]
+    assert len(home_assistant.cameras()) == 2
 
 
 @then("I am told to restart Frigate to keep photos of people")
 def told_to_restart_frigate(home_assistant: HomeAssistant) -> None:
-    assert "keep photos" in noticed(home_assistant, "restart_frigate")
+    title = noticed(home_assistant, "restart_frigate", part="title")
+    assert title.startswith("Restart Frigate for the camera")
+    told = noticed(home_assistant, "restart_frigate")
+    assert "keep photos" in told
+    assert told.endswith("only after it restarts.")
+
+
+@when(
+    "someone who is not an administrator switches its recording on",
+    target_fixture="refusal",
+)
+def someone_else_switches_it_on(
+    home_assistant: HomeAssistant, someone_else: HomeAssistant
+) -> str | None:
+    shows_that_recording_is_off(home_assistant)
+    return switch_recording(someone_else, "on")
+
+
+@then("they are told that an administrator must do it once")
+def told_that_an_administrator_must(refusal: str | None) -> None:
+    assert refusal == (
+        f"Frigate must first be set to record the camera {NAME}. Ask an administrator "
+        "of Home Assistant to switch the recording on once"
+    )
+    record = frigate_cameras()["front_door"]["record"]
+    assert (record["enabled_in_config"], record["enabled"]) == (False, False)

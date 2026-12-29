@@ -128,6 +128,7 @@ class Camera:
         self.refusals = 0
         self.moves: list[list[str | float]] = []
         self.turns = True
+        self.says_all = True
         self._answers: dict[str, tuple[str, Answer]] = {}
         self._open_actions: set[str] = set()
         self._refusal: Answer
@@ -165,7 +166,8 @@ class Camera:
         if request.action in MOVES:
             self.moves.append(request.move)
             return Answer(200, MOVED.format(action=action))
-        if recorded_path != path:
+        is_shy = request.action == STREAM_ACTION and not self.says_all
+        if recorded_path != path or (is_shy and not request.asks_for("profile_1")):
             return Answer(400, NOT_IMPLEMENTED.format(action=action))
         if not self.turns:
             body = TURNING.sub("", body)
@@ -207,13 +209,17 @@ class Control(BaseHTTPRequestHandler):
     power: ThreadingHTTPServer | None = None
 
     def do_GET(self) -> None:
-        """Switch the camera (/on, /off), bolt it (/fixed), or read /refusals and /moves."""
+        """Switch the camera (/on, /off), or read /refusals and /moves.
+
+        Or bolt it (/fixed), or keep it from saying where its small picture is (/shy).
+        """
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
         if self.path == "/moves":
             return _send(self, 200, json.dumps(self.camera.moves), "application/json")
-        if self.path == "/fixed":
-            self.camera.turns = False
+        if self.path in ("/fixed", "/shy"):
+            self.camera.turns = self.path != "/fixed"
+            self.camera.says_all = self.path != "/shy"
             return _send(self, 200, "", "text/plain")
         if Control.power:
             Control.power.shutdown()
@@ -225,6 +231,7 @@ class Control(BaseHTTPRequestHandler):
         self.camera.refusals = 0
         self.camera.moves = []
         self.camera.turns = True
+        self.camera.says_all = True
         return _send(self, 200, "", "text/plain")
 
 

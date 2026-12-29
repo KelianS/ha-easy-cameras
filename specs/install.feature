@@ -13,6 +13,7 @@ Feature: Install Easy Cameras
     Then I am told how to add the Cameras page
     When I add it from Home Assistant's dashboards
     Then "Front door" is on the Cameras page
+    And I am no longer told to add it
 
   Scenario: Second time
     Given Easy Cameras is installed
