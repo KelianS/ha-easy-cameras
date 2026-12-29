@@ -50,11 +50,23 @@ const make = (tag, properties = {}, ...inside) => {
   return element;
 };
 
+// As card.js does, and why it does not leave it to Home Assistant's pages.
+async function theWords(hass, which) {
+  const { resources } = await hass.callWS({
+    type: "frontend/get_translations",
+    language: hass.locale.language,
+    category: which,
+    integration: [DOMAIN],
+  });
+  return (key, values = {}) =>
+    (resources[key] ?? "").replace(/{(\w+)}/g, (_, name) => values[name]);
+}
+
 async function ask(hass, entity) {
   const [words, names, errors, known] = await Promise.all([
-    hass.loadBackendTranslation("common", DOMAIN),
-    hass.loadBackendTranslation("selector", DOMAIN),
-    hass.loadBackendTranslation("exceptions", DOMAIN),
+    theWords(hass, "common"),
+    theWords(hass, "selector"),
+    theWords(hass, "exceptions"),
     hass
       .callWS({ type: `${DOMAIN}/kinds`, entity })
       .catch((error) => ({ error })),
