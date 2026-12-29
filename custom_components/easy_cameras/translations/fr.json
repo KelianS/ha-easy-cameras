@@ -4,11 +4,15 @@
     "cameras": "Caméras",
     "clips": "Vidéos",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
-    "frigate": "### Enregistrer et détecter\nFrigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton enverra vos caméras à Frigate.",
+    "frigate": "Enregistrer et détecter",
+    "frigate_help": "Frigate enregistre vos caméras et reconnaît les personnes. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton fera enregistrer vos caméras par Frigate.",
     "last_person": "Dernière personne",
     "page": "Toutes vos caméras sur une page",
     "recording": "Enregistrement",
-    "send_to_frigate": "Envoyer mes caméras à Frigate"
+    "not_recorded": "N'enregistre pas",
+    "seen": "Vu",
+    "send_to_frigate": "Enregistrer mes caméras avec Frigate",
+    "silent": "Ne répond pas"
   },
   "config": {
     "step": {
@@ -208,7 +212,7 @@
   },
   "services": {
     "send_to_frigate": {
-      "name": "Envoyer mes caméras à Frigate",
+      "name": "Enregistrer mes caméras avec Frigate",
       "description": "Donne à Frigate les caméras qu'il n'a pas encore, pour les enregistrer et détecter les personnes."
     }
   },

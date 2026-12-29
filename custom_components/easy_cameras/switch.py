@@ -104,7 +104,7 @@ class Recording(SwitchEntity):
             self._attr_available = False
             return
         if not self._attr_available:
-            # Frigate is back, and said where its clips are.
+            # Frigate is back, and so is its picture.
             self._page.async_refresh()
         self._attr_available = True
         self._page.async_watched(self._camera, watched)
