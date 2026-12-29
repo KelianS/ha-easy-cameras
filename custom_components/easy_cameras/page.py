@@ -22,13 +22,12 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
 
-from . import frigate, kinds, onvif
-from .cameras import best_picture
+from . import card, frigate, kinds, onvif
 from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
 
 # What Home Assistant's pages load, and what each says of itself where Home Assistant
-# lists it: this page among the dashboards.
-SCRIPTS = {"page.js": "page", "kinds.js": None}
+# lists it: this page among the dashboards, one camera among the cards.
+SCRIPTS = {"page.js": "page", "card.js": "card", "kinds.js": None}
 
 HERE = Path(__file__).parent
 
@@ -63,7 +62,7 @@ class CamerasPage:
         self.hass = hass
         self.scripts = scripts
         self._entry = entry
-        self._unwatched: set[str] = set()
+        self._told: Any = None
 
     @property
     def changes(self) -> str | None:
@@ -103,10 +102,8 @@ class CamerasPage:
                     self._view(camera, answers, entity)
                     for camera, answers in cameras
                     if (
-                        entity := best_picture(
-                            self.hass,
-                            camera.data,
-                            camera.subentry_id not in self._unwatched,
+                        entity := onvif.camera_entity(
+                            self.hass, camera.data[CONF_ONVIF]
                         )
                     )
                 ),
@@ -263,16 +260,21 @@ class CamerasPage:
         return cards
 
     @callback
-    def async_watched(self, camera: ConfigSubentry, watched: bool) -> None:
-        """Learn whether Frigate looks at a camera: its picture there stops if not."""
-        if watched == (camera.subentry_id in self._unwatched):
-            self._unwatched ^= {camera.subentry_id}
-            self.async_refresh()
-
-    @callback
     def async_refresh(self) -> None:
-        """Show the change on the pages already open."""
-        async_dispatcher_send(self.hass, CHANGED)
+        """Show what changed on the pages already open.
+
+        Only then: Home Assistant makes the whole page again, whatever plays on it.
+        """
+        made_of = (
+            frigate.connected(self.hass) is None,
+            [
+                (camera.title, card.about_camera(self.hass, camera))
+                for camera in self._entry.subentries.values()
+            ],
+        )
+        if made_of != self._told:
+            self._told = made_of
+            async_dispatcher_send(self.hass, CHANGED)
 
 
 PAGE: HassKey[CamerasPage] = HassKey(f"{DOMAIN}_page")
@@ -287,6 +289,7 @@ async def async_setup(hass: HomeAssistant) -> None:
         ]
     )
     websocket_api.async_register_command(hass, _async_open)
+    card.async_setup(hass)
     kinds.async_setup(hass)
 
 

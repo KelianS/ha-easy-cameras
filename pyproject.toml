@@ -12,3 +12,4 @@ isort.force-sort-within-sections = true
 
 [tool.ruff.lint.per-file-ignores]
 "**/test_*.py" = ["D103"] # The sentence of a step, or the name of a test, says it.
+"**/camera_view.py" = ["D103"]

@@ -12,10 +12,14 @@ from typing import Any
 from urllib.parse import urljoin
 
 from paho.mqtt import publish
+from playwright.sync_api import Browser, Page, sync_playwright
 import pytest
 import requests
 import websocket
 import yaml
+
+# The steps played with a finger, in a browser.
+pytest_plugins = ["camera_view"]
 
 HOME_ASSISTANT = "http://homeassistant:8123"
 FRIGATE = "http://frigate:5000"
@@ -36,6 +40,12 @@ OURS = {"mqtt", "detectors", "cameras", "version", "go2rtc"}
 DASHBOARD = "dashboard-cameras"
 STRATEGY = "easy-cameras"
 
+PHONE = {
+    "viewport": {"width": 390, "height": 844},
+    "has_touch": True,
+    "is_mobile": True,
+}
+
 
 def ask_camera(camera: str, what: str) -> str:
     """Put the bench's hand on a simulated camera, as its Control lets it."""
@@ -52,6 +62,21 @@ class HomeAssistant:
         self._session.headers["Authorization"] = f"Bearer {access_token}"
         self._page: dict[str, Any] | None = None
         self._page_changes: tuple[str, Any] = ("", None)
+
+    def open_browser(self, browser: Browser, **look: Any) -> Page:
+        """Open a page of a browser signed in to this account."""
+        account = {
+            "hassUrl": HOME_ASSISTANT,
+            "access_token": self._access_token,
+            "expires": (time.time() + 3600) * 1000,
+        }
+        kept = [{"name": "hassTokens", "value": json.dumps(account)}]
+        return browser.new_page(
+            **look,
+            storage_state={
+                "origins": [{"origin": HOME_ASSISTANT, "localStorage": kept}]
+            },
+        )
 
     def get(self, path: str) -> requests.Response:
         """Read from the API."""
@@ -155,12 +180,11 @@ class HomeAssistant:
             config={"strategy": {"type": f"custom:{STRATEGY}"}},
         )
 
-    def forget_cameras_page(self) -> None:
-        """Close the browser, and delete the dashboard."""
+    def forget_dashboards(self) -> None:
+        """Close the browser, and delete the Cameras page and the user's own."""
         self._page = None
         for dashboard in self.ask("lovelace/dashboards/list"):
-            if dashboard["url_path"] == DASHBOARD:
-                self.ask("lovelace/dashboards/delete", dashboard_id=dashboard["id"])
+            self.ask("lovelace/dashboards/delete", dashboard_id=dashboard["id"])
 
     def notices(self, about: str) -> list[dict[str, Any]]:
         """List the notices of a kind that Home Assistant shows."""
@@ -482,6 +506,22 @@ def someone_else(home_assistant: HomeAssistant) -> Iterator[HomeAssistant]:
     home_assistant.ask("config/auth/delete", user_id=user)
 
 
+@pytest.fixture
+def phone(home_assistant: HomeAssistant, browser: Browser) -> Iterator[Page]:
+    """Hold the phone of who set Home Assistant up."""
+    page = home_assistant.open_browser(browser, **PHONE)
+    yield page
+    page.close()
+
+
+@pytest.fixture
+def their_phone(someone_else: HomeAssistant, browser: Browser) -> Iterator[Page]:
+    """Hold the phone of someone who is not an administrator."""
+    page = someone_else.open_browser(browser, **PHONE)
+    yield page
+    page.close()
+
+
 @pytest.fixture(scope="session")
 def frigate_line() -> FrigateLine:
     """Stand between Home Assistant and Frigate."""
@@ -500,7 +540,7 @@ def _nothing_left_behind(
     logged = json.dumps(home_assistant.ask("system_log/list"))
     assert PASSWORD not in logged
     assert FRIGATE_ACCOUNT["password"] not in logged
-    home_assistant.forget_cameras_page()
+    home_assistant.forget_dashboards()
     frigate_line.mend()
     announce(PERSON)
     for seen in ask_frigate("GET", "events"):
@@ -525,3 +565,10 @@ def _nothing_left_behind(
         for entry in home_assistant.entries(integration):
             home_assistant.remove(entry)
     ask_frigate("DELETE", f"users/{FRIGATE_ACCOUNT['username']}")
+
+
+@pytest.fixture(scope="session")
+def browser() -> Iterator[Browser]:
+    """Open a browser."""
+    with sync_playwright() as playwright:
+        yield playwright.chromium.launch()

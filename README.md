@@ -78,6 +78,17 @@ The **Cameras** page is yours to add, once: reload Home Assistant in your browse
 **Settings > Dashboards > Add dashboard**, pick **Easy Cameras**, then **Create**. It follows your
 cameras from then on.
 
+On a dashboard of your own, add the **Easy Cameras** card. If other buttons turn the camera, as with
+V380 Local, name them in its code editor:
+
+```yaml
+type: custom:easy-cameras-camera
+entity: camera.garage
+turn:
+  left: button.garage_left
+  right: button.garage_right
+```
+
 To update: the same, and a restart. Your cameras stay.
 
 To remove it: delete your cameras and Easy Cameras where you added them, delete the **Cameras** page

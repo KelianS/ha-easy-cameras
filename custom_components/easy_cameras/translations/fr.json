@@ -2,22 +2,62 @@
   "common": {
     "add": "Ajouter une caméra",
     "cameras": "Caméras",
-    "clips": "Vidéos",
     "off": "Ne répond pas. Est-elle allumée, et sur le réseau ?",
     "frigate": "Enregistrer et détecter",
     "frigate_help": "Frigate enregistre vos caméras quand il voit ce que vous choisissez : personnes, animaux, voitures. C'est gratuit, et vous pouvez vous en passer.\n\n1. [Installez Frigate]({install}).\n2. [Connectez-le à Home Assistant]({connect}).\n3. Revenez ici : un bouton fera enregistrer vos caméras par Frigate.",
-    "last_person": "Dernière personne",
     "page": "Toutes vos caméras sur une page",
-    "recording": "Enregistrement",
+    "recording": "Enregistrer et détecter",
+    "send_to_frigate": "Enregistrer mes caméras avec Frigate",
+    "controls": "Contrôles",
+    "detections": "Détections",
+    "turn": "Tourner la caméra",
+    "turn_left": "Tourner à gauche",
+    "turn_right": "Tourner à droite",
+    "turn_up": "Tourner vers le haut",
+    "turn_down": "Tourner vers le bas",
+    "sound": "Écouter la caméra",
+    "full": "Plein écran",
+    "whole": "Revenir à l'image entière",
+    "card": "Une caméra : en direct, à orienter, et ce qui a été vu",
+    "controls_back": "Les contrôles reviennent quand la caméra répond de nouveau.",
+    "recording_off": "L'enregistrement est arrêté : rien de nouveau n'arrive ici.",
+    "nothing_seen": "Rien n'a encore été vu par cette caméra.",
+    "not_read": "Les détections n'ont pas pu être lues. Frigate tourne-t-il ?",
+    "all": "Toutes ses vidéos",
+    "sure": "sûr à {score} %",
+    "not_here": "Ce navigateur ne lit pas ces vidéos.",
+    "no_clip": "Frigate n'a pas, ou plus, cette vidéo.",
+    "elsewhere": "Ouvrir ses vidéos dans Médias",
+    "unknown": "Home Assistant n'a pas de caméra {entity}.",
+    "offer_none": "Cette caméra n'est pas enregistrée. Avec Frigate, vous reverriez ici, en vidéo, ce qu'elle a vu.",
+    "offer_send": "Cette caméra n'est pas enregistrée. Avec Frigate, vous reverriez ici, en vidéo, ce qu'elle a vu.",
+    "offer_connect": "Cette caméra n'est pas enregistrée. Avec Frigate, un logiciel gratuit, vous reverriez ici, en vidéo, ce qu'elle a vu. La page Caméras dit comment l'installer.",
+    "seen_person": "Personne",
+    "seen_dog": "Chien",
+    "seen_cat": "Chat",
+    "seen_bird": "Oiseau",
+    "seen_horse": "Cheval",
+    "seen_cow": "Vache",
+    "seen_sheep": "Mouton",
+    "seen_car": "Voiture",
+    "seen_motorcycle": "Moto",
+    "seen_bicycle": "Vélo",
+    "seen_bus": "Bus",
+    "seen_truck": "Camion",
+    "seen_package": "Colis",
     "not_recorded": "N'enregistre pas",
     "seen": "Vu",
-    "send_to_frigate": "Enregistrer mes caméras avec Frigate",
     "silent": "Ne répond pas",
     "looks_for": "Que doit chercher Frigate ?",
     "looks_for_help": "Frigate n'enregistre que quand il voit ce que vous cochez. Ne cochez rien, et il laisse la caméra tranquille.",
     "looks_for_others": "Autre chose",
     "cancel": "Annuler",
-    "save": "Valider"
+    "save": "Valider",
+    "looks_for_now": "Frigate cherche",
+    "looks_for_nothing": "Rien",
+    "change": "Changer",
+    "change_in_frigate": "Cette caméra était déjà dans Frigate : changez-le là-bas, dans Paramètres, Configuration de la caméra, Objets.",
+    "nothing_looked_for": "Frigate ne cherche rien avec cette caméra : rien de nouveau n'arrive ici."
   },
   "config": {
     "step": {
@@ -87,18 +127,6 @@
             "other": "Non, en choisir une autre"
           }
         },
-        "looks_for": {
-          "title": "Que doit chercher Frigate ?",
-          "description": "Frigate n'enregistre la caméra {name} que lorsqu'il voit ce que vous cochez. Ne cochez rien, et il la laisse tranquille. Vous pourrez changer d'avis plus tard, dans la vue de la caméra.",
-          "data": {
-            "everyday": "Chercher",
-            "others": "Autre chose"
-          }
-        },
-        "frigate_had_it": {
-          "title": "Frigate a déjà cette caméra",
-          "description": "Easy Cameras ne change rien à ce que vous y avez réglé. Pour choisir ce que Frigate cherche, ouvrez Frigate : Paramètres, Configuration de la caméra, Objets."
-        },
         "frigate_account": {
           "title": "Se connecter à Frigate",
           "description": "{why}\n\nUtilisez le compte avec lequel vous ouvrez Frigate. Il doit être administrateur.",
@@ -116,6 +144,18 @@
             "finish": "Réessayer",
             "without_frigate": "Continuer sans Frigate"
           }
+        },
+        "looks_for": {
+          "title": "Que doit chercher Frigate ?",
+          "description": "Frigate n'enregistre la caméra {name} que lorsqu'il voit ce que vous cochez. Ne cochez rien, et il la laisse tranquille. Vous pourrez changer d'avis plus tard, dans la vue de la caméra.",
+          "data": {
+            "everyday": "Chercher",
+            "others": "Autre chose"
+          }
+        },
+        "frigate_had_it": {
+          "title": "Frigate a déjà cette caméra",
+          "description": "Easy Cameras ne change rien à ce que vous y avez réglé. Pour choisir ce que Frigate cherche, ouvrez Frigate : Paramètres, Configuration de la caméra, Objets."
         }
       },
       "error": {
@@ -145,16 +185,16 @@
   },
   "entity": {
     "sensor": {
-      "last_seen": {
-        "name": "{name} Dernière détection"
-      },
       "page_changes": {
         "name": "Changements de la page Caméras"
+      },
+      "last_seen": {
+        "name": "{name} Dernière détection"
       }
     },
     "switch": {
       "recording": {
-        "name": "{name} Enregistrement",
+        "name": "{name} Enregistrer et détecter",
         "state_attributes": {
           "looks_for": {
             "name": "Cherche"

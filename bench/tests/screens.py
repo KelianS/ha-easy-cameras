@@ -1,8 +1,6 @@
 """Photograph the product in a real browser, as a new user meets it."""
 
-from collections.abc import Iterator
 import io
-import json
 from pathlib import Path
 import re
 import time
@@ -19,16 +17,18 @@ from conftest import (
     wait_for,
 )
 from PIL import Image, ImageDraw
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, Page
 import pytest
-from test_specs import ACCOUNT, frigate_is_connected, installed, things_seen
+from test_specs import ACCOUNT, films, frigate_is_connected, installed
 
 SCREENS = Path("/screens")
 PHONE = {"viewport": {"width": 390, "height": 600}, "device_scale_factor": 2}
 
 # What moves between two runs of the same code. Beside each picture, the same without them
 # tells whether the screen changed: `<screen>.still.png`.
-MOVES = "video, ha-markdown-element img, hui-timestamp-display { visibility: hidden }"
+MOVES = """video, ha-markdown-element img, hui-timestamp-display, .day img, .day small {
+    visibility: hidden
+}"""
 ADDRESS = r"\d+(\.\d+){3}"
 FORGET = """(all, moves) => all.forEach(one => {
     one.textContent = one.textContent.replace(RegExp(moves), "")
@@ -98,13 +98,10 @@ def add_the_page(page: Page, screen: str) -> None:
     page.locator("ha-sidebar ha-list-item-button", has_text=title).click()
 
 
-@pytest.fixture(scope="module")
-def browser() -> Iterator[Browser]:
-    """Open a browser, and forget its last pictures."""
+@pytest.fixture(scope="module", autouse=True)
+def _no_old_picture() -> None:
     for old in SCREENS.rglob("*.png"):
         old.unlink()
-    with sync_playwright() as playwright:
-        yield playwright.chromium.launch()
 
 
 @pytest.mark.parametrize(("language", "name"), [("en", "Front door"), ("fr", "Entrée")])
@@ -119,27 +116,7 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
     home_assistant.ask("config/core/update", language=language)
     installed(home_assistant)
     dialog = home_assistant.texts("config_subentries", language)
-    signed_in = {
-        "hassUrl": HOME_ASSISTANT,
-        "access_token": home_assistant.ask(
-            "auth/long_lived_access_token", client_name=language, lifespan=1
-        ),
-        "expires": (time.time() + 3600) * 1000,
-    }
-    page = browser.new_page(
-        **PHONE,
-        locale=language,
-        storage_state={
-            "origins": [
-                {
-                    "origin": HOME_ASSISTANT,
-                    "localStorage": [
-                        {"name": "hassTokens", "value": json.dumps(signed_in)}
-                    ],
-                }
-            ]
-        },
-    )
+    page = home_assistant.open_browser(browser, **PHONE, locale=language)
 
     page.goto(f"{HOME_ASSISTANT}/config/repairs")
     notice = home_assistant.texts("issues", language)["add_page.title"]
@@ -182,14 +159,19 @@ def test_product_should_be_photographed_when_a_new_user_sets_it_up(
         "services/easy_cameras/send_to_frigate", {"looks_for": ["person"]}
     )
     [camera] = frigate_cameras()
-    # No person walks by a test pattern: Frigate is told that it saw one.
-    ask_frigate(
-        "POST",
-        f"events/{camera}/person/create",
-        json={"duration": 1, "pre_capture": 0},
-    )
-    wait_for(things_seen, "The person in Frigate")
+    # Nothing walks by a test pattern: Frigate is told what it saw.
+    for seen in ("car", "cat"):
+        ask_frigate("POST", f"events/{camera}/{seen}/create", json={"duration": 1})
+    wait_for(lambda: films(camera, "person"), "The video of the person")
     announce(f"frigate/{camera}/person/snapshot", person())
     shoot(page, f"{language}/cameras", "video", "hui-timestamp-display")
+
+    texts = home_assistant.texts("common", language)
+    page.get_by_text(name).first.click()
+    shoot(page, f"{language}/view", "video", ".pad .icon")
+    page.get_by_role("tab", name=texts["detections"]).click()
+    shoot(page, f"{language}/detections", "video", ".day img")
+    page.locator(".day button").first.click()
+    shoot(page, f"{language}/video", ".stage > video", ".day img")
 
     page.close()

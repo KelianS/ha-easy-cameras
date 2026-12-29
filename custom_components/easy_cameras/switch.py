@@ -109,7 +109,6 @@ class Recording(SwitchEntity):
             # Frigate is back, and so is its picture.
             self._page.async_refresh()
         self._attr_available = True
-        self._page.async_watched(self._camera, watch.looks)
 
     async def _async_ask[T](self, ask: Callable[..., Awaitable[T]], **how: bool) -> T:
         try:
