@@ -30,8 +30,10 @@ from test_specs import (
     frigate_already_has_it,
     frigate_is_connected,
     frigate_said_it_sees_nothing,
+    frigate_started,
     frigates_file,
     glance,
+    goes_back_to_no_recording,
     heard_of_the_camera,
     installed,
     is_about_to_switch,
@@ -40,6 +42,7 @@ from test_specs import (
     page,
     readers_of_the_small_picture,
     remove_it,
+    restart_frigate,
     restarts,
     switch_off,
     uninstall,
@@ -111,6 +114,35 @@ def test_camera_should_be_read_when_one_of_its_name_was_at_rest(
     add_the_camera(home_assistant, "people")
 
     wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
+
+
+def test_notices_should_go_together_when_frigate_restarts(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant, "people")
+    add_another_camera(home_assistant)
+    for camera, name in (("front_door", NAME), ("garden", "Garden")):
+        goes_back_to_no_recording(camera)
+        wait_for(
+            lambda name=name: recording(home_assistant, name)["state"] != "unavailable",
+            "The switch answering",
+        )
+        switch = {"entity_id": recording(home_assistant, name)["entity_id"]}
+        home_assistant.post("services/switch/turn_on", switch)
+    before = frigate_started()
+
+    fails_at(frigate_line, "/api/restart")
+    refused = restart_frigate(home_assistant)
+
+    assert refused.screen["reason"] == "no_answer"
+    assert len(home_assistant.notices("restart_frigate")) == 2
+    assert frigate_started() == before
+
+    frigate_line.mend()
+    assert restart_frigate(home_assistant).screen["type"] == "create_entry"
+    assert home_assistant.notices("restart_frigate") == []
 
 
 def fails_at(frigate_line: FrigateLine, *paths: str) -> None:

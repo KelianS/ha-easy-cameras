@@ -443,6 +443,7 @@ LONG = {
     "test_add_a_camera_back_without_easy_cameras",
     "test_camera_should_leave_frigate_when_it_stopped_answering_as_it_took_it",
     "test_choice_should_hold_when_it_is_saved_again_after_a_failure",
+    "test_notices_should_go_together_when_frigate_restarts",
     "test_reload_should_be_one_when_a_second_camera_leaves_before_it",
     "test_reload_should_wait_for_frigate_when_an_answer_fails",
     "test_remove_one_camera_of_two",

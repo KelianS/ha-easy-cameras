@@ -538,6 +538,11 @@ async def async_record(
         raise CannotAdd("frigate")
 
 
+async def async_restart(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Have Frigate stop: what runs its container is to start it again."""
+    await _async_ask(hass, entry, "post", "restart")
+
+
 async def async_started(hass: HomeAssistant, entry: ConfigEntry) -> int:
     """Return when Frigate started, by its own clock."""
     service = (await _async_ask(hass, entry, "get", "stats", quietly=True))["service"]

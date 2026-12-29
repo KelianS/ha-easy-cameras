@@ -9,11 +9,10 @@ from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import frigate
-from .cameras import async_record
+from .cameras import async_record, async_see_restart
 from .const import (
     CONF_FRIGATE,
     CONF_FRIGATE_IS_OURS,
@@ -23,9 +22,6 @@ from .const import (
 )
 
 SCAN_INTERVAL = timedelta(seconds=30)
-
-# Frigate's clock gives its start to the second, and a restart takes longer.
-RESTART_SECONDS = 5
 
 
 async def async_setup_entry(
@@ -53,7 +49,6 @@ class Recording(SwitchEntity):
         """Keep the camera, whose name tells the switches apart, and its page."""
         self._camera = camera
         self._page = entry.runtime_data.page
-        self._restart = f"restart_frigate_{camera.subentry_id}"
         self._attr_unique_id = camera.subentry_id
         self._attr_translation_placeholders = {"name": camera.title}
 
@@ -97,12 +92,7 @@ class Recording(SwitchEntity):
             )
             self._attr_is_on = watch.records
             self._attr_extra_state_attributes = {CONF_LOOKS_FOR: watch.looks_for}
-            issue = ir.async_get(self.hass).async_get_issue(DOMAIN, self._restart)
-            if issue and (
-                await frigate.async_started(self.hass, server) - issue.data["started"]
-                > RESTART_SECONDS
-            ):
-                ir.async_delete_issue(self.hass, DOMAIN, self._restart)
+            await async_see_restart(self.hass)
         except CannotAdd:
             self._attr_available = False
             return

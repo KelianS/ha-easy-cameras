@@ -52,13 +52,14 @@ services:
       - "127.0.0.1:15000:5000"
     shm_size: 128mb
     tmpfs:
-      - /config
       - /media/frigate
       - /tmp/cache
     volumes:
       - ./frigate/config.yml:/config.yml:ro
-    # Easy Cameras changes this file: it works on a copy.
-    entrypoint: sh -c "cp /config.yml /config/config.yml && exec /init"
+    # Easy Cameras changes this file: it works on a copy, still there when Frigate restarts.
+    entrypoint: sh -c "mkdir -p /config; cp -n /config.yml /config/config.yml; exec /init"
+    # Frigate restarts by stopping its container: started again as its documentation says.
+    restart: unless-stopped
     # The image's own check, asked more often while Frigate starts.
     healthcheck:
       start_period: 5m
