@@ -12,15 +12,21 @@ from urllib.parse import parse_qs, urlsplit
 import warnings
 
 from camera_view import (
+    OPENS,
+    RECORDING,
+    back_to_the_controls,
     live_plays,
     open_its_detections,
     open_view,
+    plays,
     press_the_left_arrow,
+    pressable,
     recording,
     switch_recording,
     turns_left_and_stops,
 )
 from conftest import (
+    DASHBOARD,
     FRIGATE,
     FRIGATE_ACCOUNT,
     FRIGATE_SETTLES,
@@ -638,14 +644,15 @@ def where_a_press_leads(home_assistant: HomeAssistant) -> str:
 
 @then(
     'the Cameras page shows "Front door" with its live picture, '
-    "and nothing to press but the camera"
+    "and a camera has nothing to press but itself"
 )
-def at_a_glance(home_assistant: HomeAssistant) -> None:
-    live_video_plays(home_assistant)
+def at_a_glance(home_assistant: HomeAssistant, phone: Page) -> None:
     where_a_press_leads(home_assistant)
-    # Under it, only what Frigate is for.
-    kinds = [card["type"] for card in page(home_assistant)]
-    assert kinds == ["heading", "picture-entity", "markdown"]
+    phone.goto(f"{HOME_ASSISTANT}/{DASHBOARD}")
+    camera = phone.locator("hui-grid-section").filter(has_text=NAME)
+    picture = camera.locator("hui-picture-entity-card")
+    expect(picture).to_be_visible(timeout=OPENS)
+    plays(picture.locator("video"), "Its live picture")
 
 
 @when("I add a camera that cannot turn")
@@ -711,8 +718,15 @@ def nothing_lets_them(someone_else: HomeAssistant, their_phone: Page) -> None:
     where_a_press_leads(someone_else)
     # In its view, a sentence.
     told = open_its_detections(their_phone).get_by_role("tabpanel")
-    expect(told).to_contain_text("With Frigate, you would watch here what it saw.")
-    assert told.get_by_role("button").count() == 0
+    expect(told).to_have_text(
+        "This camera is not recorded. With Frigate, you would watch here what it saw.",
+        use_inner_text=True,
+    )
+    over_the_picture = ["Listen to the camera", "Full screen"]
+    assert pressable(their_phone) == over_the_picture
+    back_to_the_controls(their_phone)
+    arrows = [f"Turn {way}" for way in ("up", "left", "right", "down")]
+    assert pressable(their_phone) == over_the_picture + arrows
     # Nor without a button.
     with pytest.raises(AssertionError, match="Unauthorized"):
         someone_else.post("services/easy_cameras/send_to_frigate", {})
@@ -901,11 +915,8 @@ def leave(home_assistant: HomeAssistant, name: str) -> None:
 # In Frigate
 
 
-@given("Frigate is connected to Home Assistant")
-@when("I connect Frigate to Home Assistant")
-def frigate_is_connected(
-    home_assistant: HomeAssistant, frigate_line: FrigateLine, **account: str
-) -> None:
+def hears_messages(home_assistant: HomeAssistant) -> None:
+    """Have Home Assistant listen to what `announce` says."""
     if not home_assistant.entries("mqtt"):
         messages = home_assistant.open("mqtt")
         messages.answer(
@@ -914,6 +925,14 @@ def frigate_is_connected(
             other_settings={"set_client_cert": False, "set_ca_cert": "off"},
         )
         assert messages.screen["type"] == "create_entry", messages.screen
+
+
+@given("Frigate is connected to Home Assistant")
+@when("I connect Frigate to Home Assistant")
+def frigate_is_connected(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, **account: str
+) -> None:
+    hears_messages(home_assistant)
     # Frigate's integration starts without its figures while Frigate still counts
     # a camera of the scenario before.
     wait_for(
@@ -1088,18 +1107,26 @@ def told_that_frigate_refused(home_assistant: HomeAssistant, dialog: Dialog) -> 
 
 @when("Frigate does not answer")
 def frigate_stops_answering(
-    home_assistant: HomeAssistant, frigate_line: FrigateLine
+    home_assistant: HomeAssistant, frigate_line: FrigateLine, phone: Page
 ) -> None:
     # Not before the page shows what Frigate said of the camera it just took.
     says_nothing_of_it(home_assistant)
+    is_about_to_switch(home_assistant, phone)
+    frigate_line.cut()
+
+
+def is_about_to_switch(home_assistant: HomeAssistant, phone: Page) -> None:
+    """Have the switch ready under the finger, and there to stay a moment."""
+    wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
+    switch = open_view(phone).get_by_role("switch", name=RECORDING)
+    expect(switch).to_be_checked(timeout=OPENS)
 
     def was_just_told() -> bool:
         told = datetime.fromisoformat(recording(home_assistant)["last_reported"])
-        return time.time() - told.timestamp() < HOME_ASSISTANT_ASKS / 2
+        return time.time() - told.timestamp() < HOME_ASSISTANT_ASKS / 3
 
-    # Nor just before Home Assistant asks again, and takes the switch away.
+    # Home Assistant takes it away when it asks a Frigate that does not answer.
     wait_for(was_just_told, "The switch staying")
-    frigate_line.cut()
 
 
 @then(

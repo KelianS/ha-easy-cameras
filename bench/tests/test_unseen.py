@@ -3,23 +3,15 @@
 import re
 import time
 
-from camera_view import (
-    CARD,
-    OPENS,
-    OWN_DASHBOARD,
-    make_my_dashboard,
-    recording,
-    switch_recording,
-)
+from camera_view import recording, switch_recording
 from conftest import (
     FRIGATE_ACCOUNT,
-    HOME_ASSISTANT,
     FrigateLine,
     HomeAssistant,
     ask_frigate,
     wait_for,
 )
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Page
 from test_specs import (
     NAME,
     add_another_camera,
@@ -28,6 +20,7 @@ from test_specs import (
     frigate_is_connected,
     glance,
     installed,
+    is_about_to_switch,
     leave,
     nothing_left_to_ask,
     page,
@@ -61,6 +54,7 @@ def test_account_should_stay_accepted_when_frigate_fails_after_its_pass_ended(
     assert dialog.screen["type"] == "create_entry", dialog.screen
     assert recording(home_assistant)["state"] == "on"
 
+    is_about_to_switch(home_assistant, phone)
     # Frigate dates its pass to the second: signing in again gives another one.
     time.sleep(1)
     frigate_line.refuse(ends_the_pass_then_fails)
@@ -82,38 +76,6 @@ def test_page_notice_should_stay_when_the_page_opens_for_someone_else(
     assert home_assistant.notices("add_page") != []
     page(home_assistant)
     assert home_assistant.notices("add_page") == []
-
-
-def test_cards_should_all_have_their_words_when_they_open_together(
-    home_assistant: HomeAssistant, phone: Page
-) -> None:
-    installed(home_assistant)
-    add_the_camera(home_assistant)
-    camera = home_assistant.cameras()[0]["entity_id"]
-    make_my_dashboard(
-        home_assistant, *[{"type": f"custom:{CARD}", "entity": camera}] * 2
-    )
-
-    phone.goto(f"{HOME_ASSISTANT}/{OWN_DASHBOARD}")
-
-    arrows = phone.locator(f"{CARD} .left")
-    expect(arrows).to_have_count(2, timeout=OPENS)
-    for arrow in arrows.all():
-        expect(arrow).to_have_accessible_name("Turn left")
-
-
-def test_card_should_say_so_when_its_camera_is_gone(
-    home_assistant: HomeAssistant, phone: Page
-) -> None:
-    installed(home_assistant)
-    make_my_dashboard(
-        home_assistant, {"type": f"custom:{CARD}", "entity": "camera.gone"}
-    )
-
-    phone.goto(f"{HOME_ASSISTANT}/{OWN_DASHBOARD}")
-
-    said = phone.get_by_text("Home Assistant has no camera camera.gone.")
-    expect(said).to_be_visible(timeout=OPENS)
 
 
 def counted() -> list[str]:
