@@ -21,6 +21,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.translation import async_get_translations
 from homeassistant.util.hass_dict import HassKey
+import probatio
 
 from . import card, frigate, kinds, onvif
 from .const import CONF_FRIGATE, CONF_ONVIF, DOMAIN
@@ -71,9 +72,9 @@ class CamerasPage:
             "sensor", DOMAIN, self._entry.entry_id
         )
 
-    async def async_load(self, is_admin: bool) -> dict[str, Any]:
-        """Return the page as a dashboard, with only what who opens it may do."""
-        texts = await _async_texts(self.hass)
+    async def async_load(self, is_admin: bool, language: str) -> dict[str, Any]:
+        """Return the page as a dashboard: what who opens it may do, in their words."""
+        texts = await _async_texts(self.hass, language)
         # Without it, the camera was only just added: the page is made again.
         cameras = [
             (camera, answers)
@@ -288,15 +289,22 @@ async def async_setup(hass: HomeAssistant) -> None:
     kinds.async_setup(hass)
 
 
-@websocket_api.websocket_command({"type": f"{DOMAIN}/page"})
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): f"{DOMAIN}/page",
+        # Not said by a page open since before an update.
+        probatio.Optional("language"): str,
+    }
+)
 @websocket_api.async_response
 async def _async_open(
     hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
 ) -> None:
     """Return the page to who opens it, who then no longer needs to be told of it."""
+    language = msg.get("language", hass.config.language)
     if (page := hass.data.get(PAGE)) is None:
-        why = (await _async_texts(hass, "exceptions"))["not_running.message"]
-        card = {"type": "markdown", "content": why}
+        texts = await _async_texts(hass, language, "exceptions")
+        card = {"type": "markdown", "content": texts["not_running.message"]}
         connection.send_result(msg["id"], {"page": {"views": [{"cards": [card]}]}})
         return
     # Only an administrator can add it.
@@ -305,7 +313,7 @@ async def _async_open(
     connection.send_result(
         msg["id"],
         {
-            "page": await page.async_load(connection.user.is_admin),
+            "page": await page.async_load(connection.user.is_admin, language),
             "changes": page.changes,
         },
     )
@@ -313,14 +321,20 @@ async def _async_open(
 
 async def async_offer(hass: HomeAssistant, entry: ConfigEntry) -> CamerasPage:
     """Offer the page among the dashboards that Home Assistant can add."""
-    texts = await _async_texts(hass)
+    files = await hass.async_add_executor_job(
+        lambda: sorted((HERE / "translations").glob("*.json"))
+    )
+    texts = {file.stem: await _async_texts(hass, file.stem) for file in files}
     addresses = []
     for script, description in SCRIPTS.items():
         content = await hass.async_add_executor_job((HERE / script).read_bytes)
         # Another address for another script: browsers keep the one they have.
         about = {"v": sha256(content).hexdigest()[:8]}
         if description:
-            about |= {"title": texts["cameras"], "description": texts[description]}
+            # In every language: only the browser knows who reads.
+            for language, said in texts.items():
+                about[f"title.{language}"] = said["cameras"]
+                about[f"description.{language}"] = said[description]
         addresses.append(f"/{DOMAIN}/{script}?{urlencode(about)}")
     async_withdraw(hass)
     page = CamerasPage(hass, entry, addresses)
@@ -390,7 +404,9 @@ def _not(conditions: list[dict]) -> dict[str, Any]:
     return {"condition": "not", "conditions": conditions}
 
 
-async def _async_texts(hass: HomeAssistant, category: str = "common") -> dict[str, str]:
-    texts = await async_get_translations(hass, hass.config.language, category, {DOMAIN})
+async def _async_texts(
+    hass: HomeAssistant, language: str, category: str = "common"
+) -> dict[str, str]:
+    texts = await async_get_translations(hass, language, category, {DOMAIN})
     place = f"component.{DOMAIN}.{category}."
     return {key.removeprefix(place): text for key, text in texts.items()}
