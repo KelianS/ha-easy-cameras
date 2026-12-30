@@ -385,13 +385,13 @@ def pressable(phone: Page) -> list[str]:
     ]
 
 
-def recording(home_assistant: HomeAssistant) -> dict[str, Any]:
+def recording(home_assistant: HomeAssistant, name: str = NAME) -> dict[str, Any]:
     """Return what Home Assistant knows of the switch."""
     [switch] = wait_for(
         lambda: [
             state
             for state in home_assistant.cameras(all_kinds=True)
-            if state["attributes"].get("friendly_name") == f"{NAME} {RECORDING}"
+            if state["attributes"].get("friendly_name") == f"{name} {RECORDING}"
         ],
         "The switch",
     )

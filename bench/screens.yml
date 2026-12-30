@@ -26,6 +26,7 @@ services:
       - sh
       - -c
       - |
+        mkdir -p /config
         cat /config.yml - > /config/config.yml <<END
         record:
           alerts: {retain: {mode: all}}

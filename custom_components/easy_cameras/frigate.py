@@ -71,6 +71,9 @@ KEPT_OUT = ("frigate_account", "frigate_certificate", "frigate_refused")
 # Why it does whatever the user types: a proxy asks for an account of its own.
 BEHIND_ANOTHER = "frigate_behind_another"
 
+# Why it does not restart, though it knows the account.
+NOT_ALLOWED = "frigate_not_allowed"
+
 NOT_ADMINISTRATOR = "not_administrator"
 NOTHING_CHOSEN = "nothing_chosen"
 UNKNOWN_KIND = "unknown_kind"
@@ -84,7 +87,13 @@ def told(reason: str, otherwise: str) -> str:
     """Return what tells the user why Frigate did not do what a press asked."""
     if reason in KEPT_OUT:
         return "frigate_kept_out"
-    ours = (BEHIND_ANOTHER, NOT_ADMINISTRATOR, NOTHING_CHOSEN, UNKNOWN_KIND)
+    ours = (
+        BEHIND_ANOTHER,
+        NOT_ALLOWED,
+        NOT_ADMINISTRATOR,
+        NOTHING_CHOSEN,
+        UNKNOWN_KIND,
+    )
     return reason if reason in ours else otherwise
 
 
@@ -538,6 +547,11 @@ async def async_record(
         raise CannotAdd("frigate")
 
 
+async def async_restart(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Have Frigate stop: what runs its container is to start it again."""
+    await _async_ask(hass, entry, "post", "restart", forbidden=NOT_ALLOWED)
+
+
 async def async_started(hass: HomeAssistant, entry: ConfigEntry) -> int:
     """Return when Frigate started, by its own clock."""
     service = (await _async_ask(hass, entry, "get", "stats", quietly=True))["service"]
@@ -828,6 +842,7 @@ async def _async_ask(
     body: dict[str, Any] | None = None,
     quietly: bool = False,
     typed: Mapping[str, Any] | None = None,
+    forbidden: str = "frigate_refused",
     **query: str,
 ) -> Any:
     """Ask Frigate, signed in with the account the user gave us, or just typed.
@@ -866,7 +881,7 @@ async def _async_ask(
                     return await answer.json()
                 failure = f"answered {answer.status}"
                 if answer.status == HTTPStatus.FORBIDDEN:
-                    reason = "frigate_refused"
+                    reason = forbidden
                 if answer.status != HTTPStatus.UNAUTHORIZED:
                     break
                 if _asks_for_another(answer):

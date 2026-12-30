@@ -266,8 +266,12 @@ class Dialog:
 
     def answer(self, **answers: Any) -> None:
         """Fill in the screen, and wait for the next one."""
-        self.screen = self._home_assistant.post(self._here, answers)
+        self.press(**answers)
         self._wait()
+
+    def press(self, **answers: Any) -> None:
+        """Fill in the screen, without waiting for what comes."""
+        self.screen = self._home_assistant.post(self._here, answers)
 
     def choose(self, option: str) -> None:
         """Press one of the buttons of the screen."""
@@ -443,6 +447,7 @@ LONG = {
     "test_add_a_camera_back_without_easy_cameras",
     "test_camera_should_leave_frigate_when_it_stopped_answering_as_it_took_it",
     "test_choice_should_hold_when_it_is_saved_again_after_a_failure",
+    "test_frigate_should_restart_once_when_several_ask_for_it",
     "test_reload_should_be_one_when_a_second_camera_leaves_before_it",
     "test_reload_should_wait_for_frigate_when_an_answer_fails",
     "test_remove_one_camera_of_two",

@@ -31,7 +31,7 @@ tasks:
 
   up:
     desc: Start the bench to look around, on http://localhost:18123
-    cmd: "{{.COMPOSE}} up --build --wait homeassistant frigate"
+    cmd: "{{.COMPOSE}} up --build --force-recreate --wait homeassistant frigate"
 
   down:
     desc: Stop the bench and forget it
