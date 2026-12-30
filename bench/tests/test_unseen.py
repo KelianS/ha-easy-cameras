@@ -38,6 +38,7 @@ from test_specs import (
     frigate_said_it_sees_nothing,
     frigates_file,
     glance,
+    goes_back_to_no_recording,
     have_v380_local,
     heard_of_the_camera,
     home_assistant_already_has_it,
@@ -45,6 +46,7 @@ from test_specs import (
     is_about_to_switch,
     leave,
     nothing_left_to_ask,
+    open_restart,
     page,
     readers_of_the_small_picture,
     refused_only_once,
@@ -127,6 +129,53 @@ def test_camera_should_be_read_when_one_of_its_name_was_at_rest(
     add_the_camera(home_assistant, "people")
 
     wait_for(readers_of_the_small_picture, "Frigate reading the small picture")
+
+
+def test_frigate_should_restart_once_when_several_ask_for_it(
+    home_assistant: HomeAssistant, frigate_line: FrigateLine
+) -> None:
+    installed(home_assistant)
+    frigate_is_connected(home_assistant, frigate_line)
+    add_the_camera(home_assistant, "people")
+    add_another_camera(home_assistant)
+    for camera, name in (("front_door", NAME), ("garden", "Garden")):
+        goes_back_to_no_recording(camera)
+        wait_for(
+            lambda name=name: recording(home_assistant, name)["state"] != "unavailable",
+            "The switch answering",
+        )
+        switch = {"entity_id": recording(home_assistant, name)["entity_id"]}
+        home_assistant.post("services/switch/turn_on", switch)
+
+    for refusal, reason in (
+        ("500 Internal Server Error", "no_answer"),
+        ("403 Forbidden", "frigate_not_allowed"),
+    ):
+        frigate_line.refuse(
+            lambda asked, how=refusal: how if "/api/restart" in asked else None
+        )
+        refused = open_restart(home_assistant)
+        refused.answer()
+        assert refused.screen["reason"] == reason
+    nothing_left_to_ask(home_assistant)
+    assert len(home_assistant.notices("restart_frigate")) == 2
+
+    restarts_asked: list[str] = []
+    frigate_line.refuse(
+        lambda asked: restarts_asked.append(asked) if "/api/restart" in asked else None
+    )
+    left, late = open_restart(home_assistant), open_restart(home_assistant)
+    left.press()
+    left.close()
+    # It says so at once, and asks nothing.
+    follows = open_restart(home_assistant)
+    late.answer()
+
+    assert "confirm" not in follows.shown
+    for dialog in (follows, late):
+        assert dialog.screen["type"] == "create_entry", dialog.screen
+    assert home_assistant.notices("restart_frigate") == []
+    assert len(restarts_asked) == 1
 
 
 def fails_at(frigate_line: FrigateLine, *paths: str) -> None:

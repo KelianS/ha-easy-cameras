@@ -15,7 +15,9 @@ from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.issue_registry import (
+    IssueEntry,
     IssueSeverity,
     async_create_issue,
     async_delete_issue,
@@ -42,6 +44,22 @@ from .discovery import async_describe, async_is_open
 SENDING: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_sending")
 # And while Frigate gives back those it was not to keep.
 TAKING_BACK: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_taking_back")
+
+# The notices that offer to restart Frigate, one for each camera that needs it.
+RESTART_FRIGATE = "restart_frigate"
+
+# Frigate's clock gives its start to the second, and a restart takes longer.
+RESTART_SECONDS = 5
+
+# How long Frigate has to come back before we tell to look at it: a slow computer takes
+# a minute.
+BACK_SECONDS = 120
+
+# One asked as it stops may never answer: then it is asked again.
+LOOK_SECONDS = 5
+
+# The last restart of Frigate, the same for everyone who asks while it is under way.
+RESTART: HassKey[asyncio.Task[str | None]] = HassKey(f"{DOMAIN}_restart")
 
 
 def address(hass: HomeAssistant, data: Mapping[str, Any]) -> tuple[str, int] | None:
@@ -178,7 +196,7 @@ def name_once(hass: HomeAssistant, entry: ConfigEntry) -> None:
 
 async def async_remove(hass: HomeAssistant, camera: ConfigSubentry) -> None:
     """Remove what we added for a camera, and nothing else."""
-    async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera.subentry_id}")
+    async_delete_issue(hass, DOMAIN, f"{RESTART_FRIGATE}_{camera.subentry_id}")
     async_delete_issue(hass, DOMAIN, f"no_arrows_{camera.subentry_id}")
     # Home Assistant would hide them again, whoever adds them back.
     _show_both(hass, camera.data)
@@ -262,18 +280,93 @@ async def async_record(
     server, name = frigate.running(hass), camera.data[CONF_FRIGATE]
     # Said before the rest: what was written stays, even if the rest fails.
     if started := await frigate.async_keep(hass, server, name, is_admin):
-        async_create_issue(
-            hass,
-            DOMAIN,
-            f"restart_frigate_{camera.subentry_id}",
-            data={"started": started},
-            is_fixable=False,
-            is_persistent=True,
-            severity=IssueSeverity.WARNING,
-            translation_key="restart_frigate",
-            translation_placeholders={"name": camera.title},
-        )
+        key = f"{RESTART_FRIGATE}_{camera.subentry_id}"
+        _offer_to_restart(hass, key, started, {"name": camera.title})
     await frigate.async_record(hass, server, name, on=True)
+
+
+@callback
+def _offer_to_restart(
+    hass: HomeAssistant, key: str, started: int, about: dict[str, str] | None
+) -> None:
+    async_create_issue(
+        hass,
+        DOMAIN,
+        key,
+        data={"started": started},
+        is_fixable=True,
+        is_persistent=True,
+        severity=IssueSeverity.WARNING,
+        translation_key=RESTART_FRIGATE,
+        translation_placeholders=about,
+    )
+
+
+async def async_see_restart(hass: HomeAssistant) -> None:
+    """Take back every notice that offers to restart Frigate, once it did."""
+    if not (offers := _restarts_offered(hass)):
+        return
+    for notice in offers:
+        if not notice.is_fixable:
+            # An earlier version told to restart it, and offered nothing.
+            started, about = notice.data["started"], notice.translation_placeholders
+            _offer_to_restart(hass, notice.issue_id, started, about)
+    now = await frigate.async_started(hass, frigate.running(hass))
+    for notice in _restarts_offered(hass):
+        if now - notice.data["started"] > RESTART_SECONDS:
+            async_delete_issue(hass, DOMAIN, notice.issue_id)
+
+
+@callback
+def is_restarting(hass: HomeAssistant) -> bool:
+    """Whether Frigate is restarting because someone agreed to it."""
+    return RESTART in hass.data and not hass.data[RESTART].done()
+
+
+async def async_restart_frigate(hass: HomeAssistant) -> str | None:
+    """Restart Frigate, once for all who ask: return why it is not back, if so."""
+    if not is_restarting(hass):
+        hass.data[RESTART] = hass.async_create_background_task(
+            _async_restart(hass), f"{DOMAIN} restarts Frigate"
+        )
+    # Who no longer waits does not end it.
+    return await asyncio.shield(hass.data[RESTART])
+
+
+async def _async_restart(hass: HomeAssistant) -> str | None:
+    try:
+        # It may have restarted since it was offered.
+        await async_see_restart(hass)
+        if not _restarts_offered(hass):
+            return None
+        before = await frigate.async_started(hass, frigate.running(hass))
+        await frigate.async_restart(hass, frigate.running(hass))
+    except CannotAdd as err:
+        return frigate.told(err.reason, "no_answer")
+    with suppress(TimeoutError):
+        async with asyncio.timeout(BACK_SECONDS):
+            while True:
+                await asyncio.sleep(1)
+                with suppress(CannotAdd, TimeoutError):
+                    async with asyncio.timeout(LOOK_SECONDS):
+                        now = await frigate.async_started(hass, frigate.running(hass))
+                        if now - before > RESTART_SECONDS:
+                            await async_see_restart(hass)
+                            return None
+    return "not_back"
+
+
+def _restarts_offered(hass: HomeAssistant) -> list[IssueEntry]:
+    return [
+        notice
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        for camera in entry.subentries
+        if (
+            notice := ir.async_get(hass).async_get_issue(
+                DOMAIN, f"{RESTART_FRIGATE}_{camera}"
+            )
+        )
+    ]
 
 
 async def async_look_for(

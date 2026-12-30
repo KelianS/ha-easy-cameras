@@ -27,6 +27,7 @@ import probatio
 
 from . import page, turning
 from .cameras import (
+    RESTART_FRIGATE,
     async_leave,
     async_remove,
     async_send_to_frigate,
@@ -185,7 +186,7 @@ async def async_remove_entry(
     async_delete_issue(hass, DOMAIN, page.ADD_PAGE)
     async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
     for camera in entry.subentries:
-        async_delete_issue(hass, DOMAIN, f"restart_frigate_{camera}")
+        async_delete_issue(hass, DOMAIN, f"{RESTART_FRIGATE}_{camera}")
         async_delete_issue(hass, DOMAIN, f"no_arrows_{camera}")
     await async_leave(hass, entry)
 

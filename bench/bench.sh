@@ -20,7 +20,7 @@ if (($#)); then
   parts=1
 else
   parts=${parts:-$(fit)}
-  ((parts > 1)) || exec docker compose up --build --exit-code-from tests
+  ((parts > 1)) || exec docker compose up --build --force-recreate --exit-code-from tests
 fi
 
 bench() {

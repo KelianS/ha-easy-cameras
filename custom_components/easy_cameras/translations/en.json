@@ -247,7 +247,24 @@
     },
     "restart_frigate": {
       "title": "Restart Frigate for the camera {name}",
-      "description": "Frigate now records the camera {name}. It will keep photos and clips of what it sees only after it restarts."
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Restart Frigate?",
+            "description": "Frigate now records the camera {name}. It will keep photos and videos of what it sees only after it restarts.\n\nSubmit to restart it now. All the cameras Frigate has are cut for a few seconds, up to a minute on a slow computer.\n\nFrigate stops, and its installation starts it again. Check that first, or it stays off until you start it:\n\n- With Docker: `restart: unless-stopped` is in its file, as Frigate advises.\n- From the Apps of Home Assistant: **Watchdog** is on there."
+          }
+        },
+        "progress": {
+          "restarting": "Frigate is restarting. Its cameras come back with it."
+        },
+        "abort": {
+          "no_answer": "Frigate did not restart. Is Frigate running?",
+          "not_back": "Frigate stopped, and is not back yet. If it does not come back, start it where you installed it.",
+          "frigate_kept_out": "Frigate did not restart: it asks Easy Cameras to sign in. Do it in Settings, Devices & services, Easy Cameras, then try again.",
+          "frigate_not_allowed": "Frigate did not restart: the account Easy Cameras uses may not do it. Restart it in Frigate.",
+          "frigate_behind_another": "Frigate did not restart: another sign-in stands in front of it, and Easy Cameras cannot pass it. Restart it in Frigate."
+        }
+      }
     },
     "still_in_frigate": {
       "title": "Frigate still has the camera {name}",
