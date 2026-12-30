@@ -55,6 +55,7 @@ from test_specs import (
     turns_left_one_step,
     uninstall,
     v380_local_already_has_it,
+    v380_local_does_not_get_it_back,
     v380_local_has_it,
     v380_local_is_installed,
     why_no_arrows,
@@ -835,18 +836,20 @@ def test_camera_should_be_asked_once_when_an_older_version_added_it(
     assert questions() == asked
 
 
-def test_v380_should_be_asked_again_when_it_was_too_slow_to_answer(
-    home_assistant: HomeAssistant,
+@pytest.mark.parametrize("how", ["silent", "closed"])
+def test_v380_should_be_asked_again_when_it_did_not_answer(
+    home_assistant: HomeAssistant, how: str
 ) -> None:
     installed(home_assistant)
     v380_local_is_installed(home_assistant)
-    ask_camera("v380", "silent")
+    ask_camera("v380", how)
     add_the_v380(home_assistant, v380_local=True)
     # Nobody knows what it is: it keeps the arrows ONVIF gives it.
     assert turned_by(home_assistant).startswith("camera.")
     # Longer than it is given to answer.
     time.sleep(6)
-    ask_camera("v380", "speaks")
+    ask_camera("v380", "on")
+    ask_camera("v380", "whole")
 
     # Not before the next start, whatever changes.
     asked = questions()
@@ -928,6 +931,17 @@ def test_notice_should_say_so_when_v380_local_has_the_camera_switched_off(
     disable(None)
     presses_left(home_assistant)
     assert home_assistant.notices("no_arrows_switched_off") == []
+
+    # Or it is taken out rather than switched on.
+    disable("user")
+    why_no_arrows(home_assistant, "switched_off")
+    home_assistant.remove(entry)
+    wait_for(
+        lambda: not home_assistant.notices("no_arrows_switched_off"),
+        "The notice leaving",
+    )
+    assert turned_by(home_assistant) is None
+    v380_local_does_not_get_it_back(home_assistant)
 
 
 def test_notice_should_say_so_when_v380_local_could_not_start(

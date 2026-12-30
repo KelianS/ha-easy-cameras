@@ -53,12 +53,16 @@ PROTOCOLS = {
 }
 
 
-async def async_recognise(host: str, seconds: float) -> str | None:
-    """Return the protocol a camera proves to speak, or None when it proves it does not.
+class NotKnownYet(Exception):
+    """A camera did not say whether it speaks a protocol."""
 
-    Raise TimeoutError when it leaves a question open: only asking again will tell.
+
+async def async_recognise(host: str, seconds: float) -> str | None:
+    """Return the protocol a camera proves to speak, or None when it answers otherwise.
+
+    Raise NotKnownYet when it leaves a question open: only asking again will tell.
     """
-    is_silent = False
+    is_unsure = False
     for name, protocol in PROTOCOLS.items():
         try:
             async with asyncio.timeout(seconds):
@@ -68,10 +72,9 @@ async def async_recognise(host: str, seconds: float) -> str | None:
                         return name
                 finally:
                     line[1].close()
-        except ConnectionError, asyncio.IncompleteReadError:
-            continue  # Nothing listens there, or it hung up on the question.
-        except OSError:
-            is_silent = True
-    if is_silent:
-        raise TimeoutError
+        except OSError, asyncio.IncompleteReadError:
+            # Even a closed port proves nothing: the camera may be starting, or busy.
+            is_unsure = True
+    if is_unsure:
+        raise NotKnownYet
     return None

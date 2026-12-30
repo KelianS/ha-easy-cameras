@@ -294,8 +294,8 @@ class Control(BaseHTTPRequestHandler):
         or have it listen where a V380 does, without being one (/listens),
         or give whole addresses, which Home Assistant can read (/whole).
         A V380 also tells its /v380-questions, /v380-refusals and /v380-moves, or no
-        longer its number (/numberless), or nothing at all there (/silent), until it
-        does (/speaks).
+        longer its number (/numberless), or nothing at all there (/silent), or no longer
+        listens there (/closed).
         """
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
@@ -304,8 +304,12 @@ class Control(BaseHTTPRequestHandler):
         if self.path.startswith("/v380-"):
             told = getattr(self.v380, self.path.removeprefix("/v380-"))
             return _send(self, 200, json.dumps(told), "application/json")
-        if self.path in ("/silent", "/speaks"):
-            self.v380.is_silent = self.path == "/silent"
+        if self.path == "/silent":
+            self.v380.is_silent = True
+            return _send(self, 200, "", "text/plain")
+        if self.path == "/closed":
+            self.v380.shutdown()
+            self.v380.server_close()
             return _send(self, 200, "", "text/plain")
         if self.path == "/listens":
             Control.v380 = socketserver.ThreadingTCPServer(

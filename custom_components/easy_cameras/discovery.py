@@ -121,7 +121,7 @@ async def async_recognise_typed(hass: HomeAssistant, typed: str) -> FoundCamera 
 
 async def _async_with_protocol(camera: FoundCamera) -> FoundCamera:
     # A search does not wait for a slow one: it is asked again once added.
-    with suppress(TimeoutError):
+    with suppress(protocols.NotKnownYet):
         speaks = await protocols.async_recognise(camera.host, CONNECT_SECONDS)
         return replace(camera, proven={CONF_PROTOCOL: speaks})
     return camera

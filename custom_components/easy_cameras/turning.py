@@ -31,7 +31,7 @@ from .const import (
     CannotAdd,
 )
 from .dialogs import async_fill_in, errors
-from .protocols import PROTOCOLS, Protocol, async_recognise
+from .protocols import PROTOCOLS, NotKnownYet, Protocol, async_recognise
 
 # Held while cameras are given: two at once would add one twice.
 GIVING: HassKey[asyncio.Lock] = HassKey(f"{DOMAIN}_giving")
@@ -107,7 +107,7 @@ async def _async_ask(
     hass: HomeAssistant, entry: ConfigEntry, camera: ConfigSubentry, host: str
 ) -> None:
     """Keep what a camera proves to speak. Easy Cameras then loads anew, and goes on."""
-    with suppress(TimeoutError):
+    with suppress(NotKnownYet):
         speaks = await async_recognise(host, ANSWER_SECONDS)
         _keep(hass, entry, camera, {CONF_PROTOCOL: speaks})
 

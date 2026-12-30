@@ -106,11 +106,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     entry.runtime_data = running
 
     @callback
-    def other_changed(change: ConfigEntryChange, other: ConfigEntry) -> None:
+    def other_changed(_: ConfigEntryChange, other: ConfigEntry) -> None:
         # Frigate or a camera came or went: the page is no longer true.
         if other is not entry:
             running.page.async_refresh()
-        if change is not ConfigEntryChange.REMOVED and other.domain in turning.FOLLOWED:
+        if other.domain in turning.FOLLOWED:
             turning.complete(hass, entry)
 
     entry.async_on_unload(
