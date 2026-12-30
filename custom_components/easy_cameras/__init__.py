@@ -25,7 +25,7 @@ from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.typing import ConfigType
 import probatio
 
-from . import page
+from . import page, turning
 from .cameras import (
     RESTART_FRIGATE,
     async_leave,
@@ -107,10 +107,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     entry.runtime_data = running
 
     @callback
-    def other_changed(change: ConfigEntryChange, other: ConfigEntry) -> None:
+    def other_changed(_: ConfigEntryChange, other: ConfigEntry) -> None:
         # Frigate or a camera came or went: the page is no longer true.
         if other is not entry:
             running.page.async_refresh()
+        if other.domain in turning.FOLLOWED:
+            turning.complete(hass, entry)
 
     entry.async_on_unload(
         async_dispatcher_connect(hass, SIGNAL_CONFIG_ENTRY_CHANGED, other_changed)
@@ -121,6 +123,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: EasyCamerasConfigEntry) 
     running.page.async_refresh()
     _tell_what_is_missing(hass, entry)
     _take_back(hass, entry)
+    turning.complete(hass, entry)
     return True
 
 
@@ -184,6 +187,7 @@ async def async_remove_entry(
     async_delete_issue(hass, DOMAIN, ASK_CAMERAS)
     for camera in entry.subentries:
         async_delete_issue(hass, DOMAIN, f"{RESTART_FRIGATE}_{camera}")
+        async_delete_issue(hass, DOMAIN, f"no_arrows_{camera}")
     await async_leave(hass, entry)
 
 

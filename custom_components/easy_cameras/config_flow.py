@@ -462,12 +462,16 @@ class CameraFlow(ConfigSubentryFlow):
         frigate_is_ours: bool = False,
         looks_for: list[str] | None = None,
     ) -> SubentryFlowResult:
-        data = {
-            CONF_ONVIF: self._entry.entry_id,
-            CONF_ONVIF_IS_OURS: self._entry_is_ours,
-            CONF_FRIGATE: frigate_camera,
-            CONF_FRIGATE_IS_OURS: frigate_is_ours,
-        } | self._described
+        data = (
+            {
+                CONF_ONVIF: self._entry.entry_id,
+                CONF_ONVIF_IS_OURS: self._entry_is_ours,
+                CONF_FRIGATE: frigate_camera,
+                CONF_FRIGATE_IS_OURS: frigate_is_ours,
+            }
+            | self._described
+            | dict(self._camera.proven)
+        )
         name = self._answers[CONF_NAME]
         area = self._answers.get(CONF_AREA_ID)
         cameras.label(self.hass, data, name, looks_for or [], area_id=area)

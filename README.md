@@ -10,7 +10,7 @@
 </p>
 
 > [!NOTE]
-> Early version: it adds ONVIF cameras. What is still being built is marked so.
+> Early version: it adds ONVIF cameras, and recognises the V380 among them. What is still being built is marked so.
 
 ## The problem
 
@@ -61,7 +61,7 @@ Easy Cameras does not replace what already works. It sets it up for you and conn
 | ONVIF cameras | Home Assistant's own ONVIF integration |
 | Tapo cameras (being built) | Home Assistant's own [TP-Link integration](https://www.home-assistant.io/integrations/tplink/), to hide the picture |
 | iCSee cameras (being built) | [Frigate](https://frigate.video) |
-| V380 cameras (being built) | [V380 Local](https://github.com/KelianS/ha-v380-local) |
+| V380 cameras | Home Assistant's own ONVIF integration, and [V380 Local](https://github.com/KelianS/ha-v380-local) to turn them |
 | Live video | Home Assistant itself: it reads the camera's RTSP stream, with no Frigate or go2rtc to install |
 | Recording and detection, if you want them | [Frigate](https://frigate.video) and [its integration](https://github.com/blakeblackshear/frigate-hass-integration) |
 | Schedules, scenarios, notifications, remote access | Home Assistant itself |
@@ -76,7 +76,7 @@ hides one of the two pictures of a camera that Frigate has, so that you see it o
 - [x] Add an ONVIF camera from start to finish
 - [ ] Tapo and iCSee cameras, and hide the picture where the camera itself can
 - [x] The Cameras page: turn the camera, last thing seen, clips, recording, what to look for
-- [ ] V380 cameras
+- [x] Recognise V380 cameras, and turn them with V380 Local
 - [ ] Release on the Home Assistant Marketplace
 
 ## Install
@@ -99,8 +99,8 @@ The **Cameras** page is yours to add, once: reload Home Assistant in your browse
 **Settings > Dashboards > Add dashboard**, pick **Easy Cameras**, then **Create**. It follows your
 cameras from then on.
 
-On a dashboard of your own, add the **Easy Cameras** card. If other buttons turn the camera, as with
-V380 Local, name them in its code editor:
+On a dashboard of your own, add the **Easy Cameras** card. If the camera turns only with buttons that
+Easy Cameras does not know, name them in its code editor:
 
 ```yaml
 type: custom:easy-cameras-camera

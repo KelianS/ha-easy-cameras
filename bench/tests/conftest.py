@@ -5,6 +5,7 @@ import contextlib
 from itertools import zip_longest
 import json
 import os
+from pathlib import Path
 import re
 import socket
 import threading
@@ -36,6 +37,11 @@ FRIGATE_SETTLES = 3
 
 # The rest of its file is what a scenario set there.
 OURS = {"mqtt", "detectors", "cameras", "version", "go2rtc"}
+
+# Seen from here too: V380 Local, whose release waits in a folder of its own, and what
+# Home Assistant keeps of its integrations.
+V380_LOCAL = Path("/config/custom_components/v380_local")
+STORED = Path("/config/.storage/core.config_entries")
 
 # What Home Assistant's own dialog creates once Easy Cameras is picked in it.
 DASHBOARD = "dashboard-cameras"
@@ -605,7 +611,7 @@ def _nothing_left_behind(
         ask_frigate(
             "PUT", "config/set", json={"requires_restart": 0, "config_data": forget}
         )
-    for integration in ("easy_cameras", "onvif", "frigate"):
+    for integration in ("easy_cameras", "v380_local", "onvif", "frigate"):
         for entry in home_assistant.entries(integration):
             home_assistant.remove(entry)
     ask_frigate("DELETE", f"users/{FRIGATE_ACCOUNT['username']}")

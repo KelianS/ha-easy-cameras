@@ -1,8 +1,9 @@
 """Play a camera's ONVIF side by replaying what a real one answered.
 
-Usage: python onvif_server.py <folder of recorded exchanges> [--quiet]
+Usage: python onvif_server.py <folder of recorded exchanges> [--quiet] [--v380]
 
-With --quiet, the camera does not announce itself on the network.
+With --quiet, the camera does not announce itself on the network. With --v380, it also
+speaks the protocol of the V380 cameras.
 
 The recordings hold neutral values in place of the private ones: the account and
 the address below are the only ones they know. On port 9999, the bench has a hand
@@ -30,6 +31,7 @@ PICTURE = ("127.0.0.1", 5555)
 USERNAME = "fixture-user"
 PASSWORD = "fixture-pass"
 RECORDED_HOST = "192.0.2.10"
+V380_PORT = 8800
 RECORDED_SERIAL, ANOTHER_SERIAL = "FIXTURESERIAL0001", "FIXTURESERIAL0002"
 
 # The first camera, whose picture the one without any can borrow.
@@ -137,6 +139,8 @@ class Camera:
         self.turns = True
         self.says_all = True
         self.is_another = False
+        self.says_where = False
+        self.says_number = True
         self._answers: dict[str, tuple[str, Answer]] = {}
         self._open_actions: set[str] = set()
         self._refusal: Answer
@@ -184,6 +188,8 @@ class Camera:
         # Only the first stream was recorded. The other one is its neighbour.
         if request.action == STREAM_ACTION and not request.asks_for("profile_1"):
             body = body.replace("/stream1", "/stream2").replace("ch00_1", "ch00_0")
+        if self.says_where:
+            body = body.replace("http:///", f"http://{host}:{self.port}/")
         if self.is_another:
             body = body.replace(RECORDED_SERIAL, ANOTHER_SERIAL)
         return Answer(status, body.replace(RECORDED_HOST, host))
@@ -234,6 +240,8 @@ class Handler(BaseHTTPRequestHandler):
         request = Request(self.rfile.read(int(self.headers["Content-Length"])))
         host = self.headers["Host"].partition(":")[0]
         status, body = self.camera.answer(request, self.path, host)
+        if not self.camera.says_number:
+            body = re.sub("(?<=SerialNumber>)[0-9a-f]+(?=<)", "0", body)
         self.log_message("%s %s -> %s", self.path, request.action, status)
         _send(self, status, body, "application/soap+xml; charset=utf-8")
 
@@ -259,24 +267,60 @@ def _copy(source: socket.socket, target: socket.socket) -> None:
             end.shutdown(socket.SHUT_RDWR)
 
 
+class AnotherProtocol(socketserver.BaseRequestHandler):
+    """What answers at once, and as long as a V380, but not as one."""
+
+    def handle(self) -> None:
+        """Answer whatever is said."""
+        self.request.recv(256)
+        self.request.sendall(b"HTTP/1.1 400 Bad Request\r\n".ljust(256))
+        self.request.recv(1)
+
+
 class Control(BaseHTTPRequestHandler):
     """The bench's hand on the camera."""
 
     camera: Camera
     power: ThreadingHTTPServer | None = None
     picture: socketserver.ThreadingTCPServer | None = None
+    v380: socketserver.ThreadingTCPServer | None = None
 
     def do_GET(self) -> None:
         """Switch the camera (/on, /off), or read /refusals and /moves.
 
         Or bolt it (/fixed), or keep it from saying where its small picture is (/shy),
         or make a second whole camera of the one that has no picture (/another),
-        or have a car drive by in front of it, again and again (/car, /no-car).
+        or have a car drive by in front of it, again and again (/car, /no-car),
+        or have it listen where a V380 does, without being one (/listens),
+        or give whole addresses, which Home Assistant can read (/whole).
+        A V380 also tells its /v380-questions, /v380-refusals and /v380-moves, or no
+        longer its number (/numberless), or nothing at all there (/silent), or no longer
+        listens there (/closed).
         """
         if self.path == "/refusals":
             return _send(self, 200, str(self.camera.refusals), "text/plain")
         if self.path == "/moves":
             return _send(self, 200, json.dumps(self.camera.moves), "application/json")
+        if self.path.startswith("/v380-"):
+            told = getattr(self.v380, self.path.removeprefix("/v380-"))
+            return _send(self, 200, json.dumps(told), "application/json")
+        if self.path == "/silent":
+            self.v380.is_silent = True
+            return _send(self, 200, "", "text/plain")
+        if self.path == "/closed":
+            self.v380.shutdown()
+            self.v380.server_close()
+            return _send(self, 200, "", "text/plain")
+        if self.path == "/listens":
+            Control.v380 = socketserver.ThreadingTCPServer(
+                ("", V380_PORT), AnotherProtocol
+            )
+            threading.Thread(target=Control.v380.serve_forever, daemon=True).start()
+            return _send(self, 200, "", "text/plain")
+        if self.path in ("/whole", "/numberless"):
+            self.camera.says_where = True
+            self.camera.says_number = self.path != "/numberless"
+            return _send(self, 200, "", "text/plain")
         if self.path in ("/car", "/no-car"):
             # From one side to the other in 20 seconds, or out of the picture.
             across = "mod(t/20,1)*(W+w)-w"
@@ -293,23 +337,32 @@ class Control(BaseHTTPRequestHandler):
             )
             threading.Thread(target=Control.picture.serve_forever, daemon=True).start()
             return _send(self, 200, "", "text/plain")
-        if Control.picture:
-            Control.picture.shutdown()
-            Control.picture.server_close()
-            Control.picture = None
-        if Control.power:
-            Control.power.shutdown()
-            Control.power.server_close()
-            Control.power = None
+        for part in ("picture", "power", "v380"):
+            if server := getattr(Control, part):
+                server.shutdown()
+                server.server_close()
+                setattr(Control, part, None)
         if self.path == "/on":
-            Control.power = ThreadingHTTPServer(("", self.camera.port), Handler)
-            threading.Thread(target=Control.power.serve_forever, daemon=True).start()
+            switch_on(self.camera.port)
         self.camera.refusals = 0
         self.camera.moves = []
         self.camera.turns = True
         self.camera.says_all = True
         self.camera.is_another = False
+        self.camera.says_where = False
+        self.camera.says_number = True
         return _send(self, 200, "", "text/plain")
+
+
+def switch_on(port: int) -> None:
+    """Have the camera listen where it does."""
+    Control.power = ThreadingHTTPServer(("", port), Handler)
+    threading.Thread(target=Control.power.serve_forever, daemon=True).start()
+    if "--v380" in sys.argv:
+        # Not a library that the other cameras have.
+        from v380 import V380  # noqa: PLC0415
+
+        Control.v380 = V380(USERNAME, PASSWORD)
 
 
 def _send(handler: BaseHTTPRequestHandler, status: int, body: str, kind: str) -> None:
@@ -343,6 +396,5 @@ if __name__ == "__main__":
         threading.Thread(
             target=announce, args=(Handler.camera.port,), daemon=True
         ).start()
-    Control.power = ThreadingHTTPServer(("", Handler.camera.port), Handler)
-    threading.Thread(target=Control.power.serve_forever, daemon=True).start()
+    switch_on(Handler.camera.port)
     ThreadingHTTPServer(("", CONTROL_PORT), Control).serve_forever()

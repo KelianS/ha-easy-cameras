@@ -1,9 +1,9 @@
 """Find the cameras of the network, recognise them and ask them what they show."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Network, ip_address
 from pathlib import Path
 import re
@@ -24,7 +24,8 @@ from wsdiscovery.scope import Scope
 from yarl import URL
 from zeep.exceptions import Error as UnreadableAnswer
 
-from .const import CONF_CAN_TURN, CONF_STREAMS, LOGGER
+from . import protocols
+from .const import CONF_CAN_TURN, CONF_PROTOCOL, CONF_STREAMS, LOGGER
 
 # ONVIF has no port of its own: these are the usual ones.
 ONVIF_PORTS = (80, 2020, 8000, 8080, 8899)
@@ -63,11 +64,16 @@ class FoundCamera:
     port: int | None = None
     """Where it speaks ONVIF. None when it only sends video: not supported yet."""
     name: str | None = None
+    proven: Mapping[str, str | None] = field(default_factory=dict)
+    """Its protocol besides ONVIF, as it is kept. Nothing when it did not say."""
 
     @property
     def label(self) -> str:
         """What the user reads."""
-        return f"{self.name} ({self.host})" if self.name else self.host
+        speaks = self.proven.get(CONF_PROTOCOL)
+        brand = protocols.PROTOCOLS[speaks].brand if speaks else None
+        name = ", ".join(filter(None, (brand, self.name)))
+        return f"{name} ({self.host})" if name else self.host
 
 
 async def async_find_cameras(
@@ -80,9 +86,8 @@ async def async_find_cameras(
     cameras = {camera.host: camera for camera in answering} | {
         camera.host: camera for camera in announced
     }
-    return sorted(
-        cameras.values(), key=lambda camera: (camera.port is None, camera.label)
-    )
+    recognised = await asyncio.gather(*map(_async_with_protocol, cameras.values()))
+    return sorted(recognised, key=lambda camera: (camera.port is None, camera.label))
 
 
 async def async_recognise(
@@ -109,9 +114,17 @@ async def async_recognise_typed(hass: HomeAssistant, typed: str) -> FoundCamera 
         return None
     if not host:
         return None
-    if port and port != RTSP_PORT:
-        return await async_recognise(hass, host, (port, *ONVIF_PORTS))
-    return await async_recognise(hass, host)
+    ports = (port, *ONVIF_PORTS) if port and port != RTSP_PORT else ONVIF_PORTS
+    camera = await async_recognise(hass, host, ports)
+    return await _async_with_protocol(camera) if camera else None
+
+
+async def _async_with_protocol(camera: FoundCamera) -> FoundCamera:
+    # A search does not wait for a slow one: it is asked again once added.
+    with suppress(protocols.NotKnownYet):
+        speaks = await protocols.async_recognise(camera.host, CONNECT_SECONDS)
+        return replace(camera, proven={CONF_PROTOCOL: speaks})
+    return camera
 
 
 async def async_describe(

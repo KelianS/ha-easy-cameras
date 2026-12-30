@@ -10,6 +10,7 @@ services:
       args:
         HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
         FRIGATE_INTEGRATION_VERSION: ${FRIGATE_INTEGRATION_VERSION}
+        V380_LOCAL_VERSION: ${V380_LOCAL_VERSION}
     attach: false
     depends_on:
       camera-onvif:
@@ -37,6 +38,10 @@ services:
       - ../custom_components/easy_cameras:/config/custom_components/easy_cameras:ro
       # The image's own copy, which /config would otherwise hide.
       - /config/custom_components/frigate
+      # Where the tests put V380 Local, as the Marketplace would, and what Home Assistant
+      # stores, for them to make it older.
+      - /config/custom_components/v380_local
+      - /config/.storage
     healthcheck:
       test: curl --fail --silent http://localhost:8123/manifest.json
       interval: 2s
@@ -104,6 +109,7 @@ services:
       start_interval: 1s
 
   # It does not announce itself, takes any password, and gives its addresses without a host.
+  # It turns in its own protocol, whose secrets need a library that Home Assistant has.
   v380:
     image: bluenviron/mediamtx:1.23.0-ffmpeg
     attach: false
@@ -117,11 +123,13 @@ services:
 
   v380-onvif:
     <<: *onvif
+    image: ghcr.io/home-assistant/home-assistant:${HOME_ASSISTANT_VERSION}
+    entrypoint: python3 -Bu /camera/onvif_server.py /camera/recordings/v380-pro --quiet --v380
+    command: []
     network_mode: service:v380
     depends_on:
       v380:
         condition: service_healthy
-    command: python -u /camera/onvif_server.py /camera/recordings/v380-pro --quiet
 
   # A camera with no picture behind it.
   blind:
@@ -150,6 +158,8 @@ services:
       HOME_ASSISTANT_VERSION: ${HOME_ASSISTANT_VERSION}
       FRIGATE_VERSION: ${FRIGATE_VERSION}
       PART: ${PART:-1/1}
+    volumes_from:
+      - homeassistant
     volumes:
       - ../specs:/specs:ro
 

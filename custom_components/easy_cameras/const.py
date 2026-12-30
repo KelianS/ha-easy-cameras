@@ -14,6 +14,12 @@ CONF_FRIGATE_IS_OURS = "frigate_is_ours"
 # that can stand before the @.
 CONF_STREAMS = "streams"
 CONF_CAN_TURN = "can_turn"
+# What it proved to speak besides ONVIF, None for nothing we know. Missing while it did
+# not say: it is asked at each start until it does.
+CONF_PROTOCOL = "protocol"
+# What turns it when ONVIF does not: an entry of the integration made for its protocol.
+CONF_TURNED_BY = "turned_by"
+CONF_TURNED_BY_IS_OURS = "turned_by_is_ours"
 
 # What the user asks Frigate to look for, in Frigate's own names.
 CONF_LOOKS_FOR = "looks_for"
